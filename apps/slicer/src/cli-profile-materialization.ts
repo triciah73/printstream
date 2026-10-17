@@ -13,6 +13,8 @@ import {
   isPrintVariantOption,
   normalizeLocalPresetRecord,
   normalizeLocalPresetValue,
+  PRESSURE_ADVANCE_MODE_SETTING,
+  withFilamentPressureAdvance,
   type ProcessConfig,
   type SlicingPresetFile,
   type SlicingPresetKind
@@ -157,7 +159,17 @@ async function materializeProfileFile(
     const sanitized = sanitizeBuiltinSlicerProfileJson(builtinContent)
     if (overrides && Object.keys(overrides).length > 0) {
       const parsed = JSON.parse(sanitized) as Record<string, unknown>
-      await writeFile(profilePath, `${JSON.stringify(applyProfileSettingOverrides(parsed, profile.kind, overrides), null, 2)}\n`)
+      let effectiveOverrides = overrides
+      if (profile.kind === 'filament') {
+        const printerModel = parsed.printer_model ?? parsed.compatible_printers
+        const processed = withFilamentPressureAdvance(
+          { ...parsed, printer_model: printerModel },
+          { 1: overrides as ProcessConfig },
+          []
+        )
+        effectiveOverrides = (processed[1] ?? overrides) as Record<string, string | string[]>
+      }
+      await writeFile(profilePath, `${JSON.stringify(applyProfileSettingOverrides(parsed, profile.kind, effectiveOverrides), null, 2)}\n`)
       return profilePath
     }
     await writeFile(profilePath, sanitized)
@@ -172,7 +184,17 @@ async function materializeProfileFile(
   // process/machine profile's `inherits` chain on --load-settings, so merge the diff onto its
   // system base before handing it to the CLI.
   const merged = await resolveCustomProfileConfig(profile.content, profile.kind, profileDir)
-  let resolved = applyProfileSettingOverrides(merged, profile.kind, overrides ?? {}) as ProcessConfig
+  let effectiveOverrides = overrides ?? {}
+  if (profile.kind === 'filament' && overrides && Object.keys(overrides).length > 0) {
+    const printerModel = merged.printer_model ?? merged.compatible_printers
+    const processed = withFilamentPressureAdvance(
+      { ...merged, printer_model: printerModel },
+      { 1: overrides as ProcessConfig },
+      []
+    )
+    effectiveOverrides = (processed[1] ?? overrides) as Record<string, string | string[]>
+  }
+  let resolved = applyProfileSettingOverrides(merged, profile.kind, effectiveOverrides) as ProcessConfig
   if (profile.kind === 'machine') {
     resolved = await materializePortableBedAssets(resolved, outputDir)
   }
@@ -197,6 +219,7 @@ function applyProfileSettingOverrides(
   const normalized = normalizeLocalPresetRecord(record)
   const variantRows = variantRowCount(normalized, kind)
   for (const [key, override] of Object.entries(overrides)) {
+    if (key === PRESSURE_ADVANCE_MODE_SETTING) continue
     const value = normalizeLocalPresetValue(key, override)
     normalized[key] = Array.isArray(value) && value.length === 1 && variantRows > 1 && isVariantOption(kind, key)
       ? Array.from({ length: variantRows }, () => value[0])

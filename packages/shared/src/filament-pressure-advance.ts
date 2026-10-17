@@ -19,11 +19,20 @@ export function withFilamentPressureAdvance(
   overrides: Record<number, ProcessConfig>,
   configs: Array<ProcessConfig | null>
 ): Record<number, ProcessConfig> {
-  if (!canonicalBambuModelKey(record.printer_model)) return overrides
+  const isBambu = canonicalBambuModelKey(record.printer_model ?? record.compatible_printers) != null
   const next = { ...overrides }
   for (const [position, settings] of Object.entries(overrides)) {
+    const engineSettings = { ...settings }
+    delete engineSettings[PRESSURE_ADVANCE_MODE_SETTING]
+    if (!isBambu) {
+      next[Number(position)] = engineSettings
+      continue
+    }
     const enabled = first(settings.enable_pressure_advance)
-    if (enabled !== '1' && enabled !== '0') continue
+    if (enabled !== '1' && enabled !== '0') {
+      next[Number(position)] = engineSettings
+      continue
+    }
     const raw = first(settings.pressure_advance)
     const k = raw == null || raw.trim() === '' ? NaN : Number(raw)
     if (enabled === '1' && (!Number.isFinite(k) || k < 0 || k > MAX_PA_K_VALUE)) {
@@ -39,8 +48,6 @@ export function withFilamentPressureAdvance(
     // Do not set K to zero for Off: that would disable the printer's own compensation.
     const mode = pressureAdvanceModeSchema.parse(first(settings[PRESSURE_ADVANCE_MODE_SETTING]) ?? 'native')
     const suffix = enabled === '1' ? `${START}\n${bambuPressureAdvanceGcode(k, mode)}\n${END}\n` : ''
-    const engineSettings = { ...settings }
-    delete engineSettings[PRESSURE_ADVANCE_MODE_SETTING]
     next[Number(position)] = {
       ...engineSettings,
       filament_start_gcode: clean + (clean && !clean.endsWith('\n') ? '\n' : '') + suffix

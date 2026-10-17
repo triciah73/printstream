@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { BAMBU_PRESET_OPTION_SHAPES, type SlicingPresetFile } from '@printstream/shared'
+import { BAMBU_PRESET_OPTION_SHAPES, PRESSURE_ADVANCE_MODE_SETTING, type SlicingPresetFile } from '@printstream/shared'
 import { prepareProfileArgs } from './cli-profile-materialization.js'
 import { CLOUD_SYNCED_P1S_FILAMENT } from './fixtures/cloud-synced-p1s-filament.js'
 import { writeZip } from './zip-io.js'
@@ -351,4 +351,154 @@ test('machine and process overrides keep scalar options scalar and leave other s
   assert.equal(loadedProcess.spiral_mode, '0')
   assert.deepEqual(loadedProcess.bridge_speed, ['30'])
   assert.equal(loadedProcess.wall_sequence, 'inner wall/outer wall')
+})
+
+test('Bambu P1S with all five calibrations materializes K into filament_start_gcode and strips metadata', async (t) => {
+  const { directory, profileDir, inputPath } = await profileFixture(t, [POLYSONIC_NAME])
+
+  const args = await prepareProfileArgs({
+    profileFiles: [CLOUD_FILAMENT],
+    workDir: directory,
+    profileDir,
+    inputPath,
+    filamentSlots: [{ projectFilamentId: 1, profileId: CLOUD_FILAMENT.id }],
+    perMaterialFilamentOverrides: {
+      1: {
+        nozzle_temperature: '210',
+        nozzle_temperature_initial_layer: '210',
+        filament_flow_ratio: '0.931',
+        enable_pressure_advance: '1',
+        pressure_advance: '0.0060',
+        [PRESSURE_ADVANCE_MODE_SETTING]: 'native',
+        filament_retraction_length: '1.0',
+        filament_max_volumetric_speed: '25'
+      }
+    }
+  })
+
+  const [slot] = await readLoaded(args, '--load-filaments')
+  assert.ok(slot)
+  assertCliShapes(slot)
+  assert.equal(slot.filament_id, 'P6c152cb')
+  assert.deepEqual(slot.nozzle_temperature, ['210', '210'])
+  assert.deepEqual(slot.nozzle_temperature_initial_layer, ['210', '210'])
+  assert.deepEqual(slot.filament_flow_ratio, ['0.931', '0.931'])
+  assert.deepEqual(slot.filament_retraction_length, ['1.0', '1.0'])
+  assert.deepEqual(slot.filament_max_volumetric_speed, ['25', '25'])
+  assert.deepEqual(slot.enable_pressure_advance, ['1'])
+  assert.deepEqual(slot.pressure_advance, ['0.0060'])
+  // Ensure PrintStream internal setting is not leaked to the slicer
+  assert.equal(slot[PRESSURE_ADVANCE_MODE_SETTING], undefined)
+  // Ensure start G-code has the M400 / M900 K0.006 block
+  assert.ok(Array.isArray(slot.filament_start_gcode))
+  assert.match((slot.filament_start_gcode as string[])[0]!, /; PrintStream pressure advance begin\nM400\nM900 K0\.006\n; PrintStream pressure advance end/)
+})
+
+test('filament without pressure-advance calibration leaves filament_start_gcode untouched', async (t) => {
+  const { directory, profileDir, inputPath } = await profileFixture(t, [POLYSONIC_NAME])
+
+  const args = await prepareProfileArgs({
+    profileFiles: [CLOUD_FILAMENT],
+    workDir: directory,
+    profileDir,
+    inputPath,
+    filamentSlots: [{ projectFilamentId: 1, profileId: CLOUD_FILAMENT.id }],
+    perMaterialFilamentOverrides: {
+      1: {
+        nozzle_temperature: '210',
+        filament_flow_ratio: '0.931'
+      }
+    }
+  })
+
+  const [slot] = await readLoaded(args, '--load-filaments')
+  assert.ok(slot)
+  assertCliShapes(slot)
+  assert.deepEqual(slot.nozzle_temperature, ['210', '210'])
+  assert.deepEqual(slot.filament_flow_ratio, ['0.931', '0.931'])
+  assert.doesNotMatch((slot.filament_start_gcode as string[])[0]!, /PrintStream pressure advance/)
+})
+
+test('multi-material: slot 1 with PA and slot 2 without PA', async (t) => {
+  const { directory, profileDir, inputPath } = await profileFixture(t, [POLYSONIC_NAME, BUILTIN_TWO_VARIANT_PLA.name])
+
+  const args = await prepareProfileArgs({
+    profileFiles: [
+      CLOUD_FILAMENT,
+      { id: 'builtin:pla', source: 'builtin', kind: 'filament', name: BUILTIN_TWO_VARIANT_PLA.name }
+    ],
+    workDir: directory,
+    profileDir,
+    inputPath,
+    filamentSlots: [
+      { projectFilamentId: 1, profileId: CLOUD_FILAMENT.id },
+      { projectFilamentId: 2, profileId: 'builtin:pla' }
+    ],
+    perMaterialFilamentOverrides: {
+      1: {
+        enable_pressure_advance: '1',
+        pressure_advance: '0.0060',
+        [PRESSURE_ADVANCE_MODE_SETTING]: 'linear'
+      },
+      2: {
+        filament_flow_ratio: '0.98'
+      }
+    }
+  })
+
+  const slots = await readLoaded(args, '--load-filaments')
+  assert.equal(slots.length, 2)
+  // Slot 1 has linear PA
+  assert.match((slots[0]?.filament_start_gcode as string[])[0]!, /M900 K0\.006 L1000 M10/)
+  assert.equal(slots[0]?.[PRESSURE_ADVANCE_MODE_SETTING], undefined)
+  // Slot 2 does not have PA
+  assert.doesNotMatch((slots[1]?.filament_start_gcode as string[])?.[0] ?? '', /PrintStream pressure advance/)
+  assert.deepEqual(slots[1]?.filament_flow_ratio, ['0.98', '0.98'])
+})
+
+test('non-Bambu machine preserves native pressure advance without metadata and leaves start gcode intact', async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'printstream-profile-voron-'))
+  t.after(async () => { await rm(directory, { recursive: true, force: true }) })
+  const profileDir = path.join(directory, 'catalogue')
+  await mkdir(path.join(profileDir, 'filament_full'), { recursive: true })
+  const voronFilament = {
+    name: 'Generic PLA @Voron',
+    from: 'system',
+    filament_id: 'VORON01',
+    setting_id: 'VORON_SETTING',
+    inherits: '',
+    compatible_printers: ['Voron 2.4 0.4 nozzle'],
+    filament_start_gcode: ['; voron start gcode\n'],
+    nozzle_temperature: ['210'],
+    filament_settings_id: ['Generic PLA @Voron']
+  }
+  await writeFile(path.join(profileDir, 'filament_full', 'Generic PLA @Voron.json'), JSON.stringify(voronFilament))
+  const inputPath = path.join(directory, 'input.3mf')
+  await writeZip(inputPath, [{
+    name: 'Metadata/project_settings.config',
+    buffer: Buffer.from(JSON.stringify({ filament_settings_id: ['Generic PLA @Voron'] }))
+  }])
+
+  const args = await prepareProfileArgs({
+    profileFiles: [{ id: 'voron:pla', source: 'builtin', kind: 'filament', name: 'Generic PLA @Voron' }],
+    workDir: directory,
+    profileDir,
+    inputPath,
+    filamentSlots: [{ projectFilamentId: 1, profileId: 'voron:pla' }],
+    perMaterialFilamentOverrides: {
+      1: {
+        enable_pressure_advance: '1',
+        pressure_advance: '0.045',
+        [PRESSURE_ADVANCE_MODE_SETTING]: 'native'
+      }
+    }
+  })
+
+  const [slot] = await readLoaded(args, '--load-filaments')
+  assert.ok(slot)
+  assert.deepEqual(slot.enable_pressure_advance, ['1'])
+  assert.deepEqual(slot.pressure_advance, ['0.045'])
+  assert.equal(slot[PRESSURE_ADVANCE_MODE_SETTING], undefined)
+  // Voron doesn't use Bambu M900 injection in filament_start_gcode
+  assert.doesNotMatch((slot.filament_start_gcode as string[])[0]!, /PrintStream pressure advance/)
 })

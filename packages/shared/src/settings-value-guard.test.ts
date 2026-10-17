@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { dropEngineHostileOverrides, isEngineHostileValue } from './settings-value-guard.js'
 import { processSettingsCatalog } from './process-settings.js'
+import { PRESSURE_ADVANCE_MODE_SETTING } from './pressure-advance-gcode.js'
 
 /** A real key of each shape, so the test breaks if the catalog stops carrying them. */
 function keyOfType(type: string): string {
@@ -59,6 +60,14 @@ test('dropping removes only the cleared key and keeps the rest', () => {
   const cleared = keyOfType('float')
   const kept = keyOfType('string')
   const out = dropEngineHostileOverrides({ [cleared]: '', [kept]: 'value' })
+  assert.deepEqual(Object.keys(out), [kept])
+})
+
+test('PRESSURE_ADVANCE_MODE_SETTING is recognized as engine-hostile metadata and dropped', () => {
+  assert.equal(isEngineHostileValue(PRESSURE_ADVANCE_MODE_SETTING, 'native'), true)
+  assert.equal(isEngineHostileValue(PRESSURE_ADVANCE_MODE_SETTING, 'linear'), true)
+  const kept = keyOfType('string')
+  const out = dropEngineHostileOverrides({ [PRESSURE_ADVANCE_MODE_SETTING]: 'native', [kept]: 'value' })
   assert.deepEqual(Object.keys(out), [kept])
 })
 

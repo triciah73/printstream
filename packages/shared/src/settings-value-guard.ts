@@ -28,6 +28,7 @@
  * custom gcode field the user deliberately cleared), and `ConfigOptionString` accepts it, so
  * blanket-dropping every empty would silently refuse a real edit.
  */
+import { PRESSURE_ADVANCE_MODE_SETTING } from './pressure-advance-gcode.js'
 import { processSettingsCatalog, type ProcessSettingOption, type ProcessSettingsCatalog } from './process-settings.js'
 
 /**
@@ -70,6 +71,8 @@ export function isEngineHostileValue(
   value: string | string[] | undefined,
   catalog: ProcessSettingsCatalog = processSettingsCatalog
 ): boolean {
+  // Internal slice metadata consumed by PrintStream authoring; never a valid engine setting.
+  if (key === PRESSURE_ADVANCE_MODE_SETTING) return true
   // A `%` in one of the legacy-percent keys makes the engine erase the key outright, which is
   // strictly worse than not writing the override: the setting falls back to the engine's own
   // default instead of keeping the value it had. Checked before the empty test because it applies

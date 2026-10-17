@@ -15,6 +15,7 @@ import {
   filamentVariantRowsPerSlot,
   isFilamentVariantOption,
   parseSlicingPresetId,
+  PRESSURE_ADVANCE_MODE_SETTING,
   type SlicingTarget
 } from '@printstream/shared'
 import {
@@ -259,6 +260,7 @@ function assertFilamentOverrides(
 ): void {
   const variantRows = filamentVariantRowsPerSlot(settings, slotCount)
   for (const [key, expected] of Object.entries(dropEngineHostileOverrides(overrides))) {
+    if (key === PRESSURE_ADVANCE_MODE_SETTING) continue
     if (!variantRows && isFilamentVariantOption(key)) {
       fail('The prepared project has an unreadable material-variant layout.')
     }
@@ -273,6 +275,19 @@ function assertFilamentOverrides(
     for (let variant = 0; variant < Math.min(width, expectedValues.length); variant += 1) {
       if (actual[offset + variant] !== expectedValues[variant]) {
         fail(`Material ${slot} is missing the selected setting ${key}.`)
+      }
+    }
+  }
+
+  const enabledPa = firstString(overrides.enable_pressure_advance)
+  if (enabledPa === '1' && canonicalBambuModelKey(settings.printer_model)) {
+    const rawK = firstString(overrides.pressure_advance)
+    const k = rawK == null || rawK.trim() === '' ? NaN : Number(rawK)
+    if (Number.isFinite(k)) {
+      const gcodeArray = strictStringArray(settings.filament_start_gcode)
+      const slotGcode = gcodeArray?.[slot - 1] ?? ''
+      if (!slotGcode.includes(`M900 K${k}`)) {
+        fail(`Material ${slot} is missing the generated pressure advance start G-code.`)
       }
     }
   }

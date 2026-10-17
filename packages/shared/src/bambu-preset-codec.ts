@@ -161,6 +161,14 @@ function decodeValue(key: string, value: unknown): unknown {
   if (!shape.vector) return raw
   if (!shape.stringLike) return raw.split(',').map((entry) => entry.trim())
 
+  if (key === 'filament_start_gcode' || key === 'filament_end_gcode') {
+    if (raw.startsWith('"')) {
+      const parsed = unescapeStringsCStyle(raw)
+      if (parsed) return parsed
+    }
+    return [raw]
+  }
+
   const parsed = unescapeStringsCStyle(raw)
   return parsed ?? raw
 }

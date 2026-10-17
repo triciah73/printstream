@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { buildBuiltinSlicingPresetId, type SlicingTarget } from '@printstream/shared'
+import { buildBuiltinSlicingPresetId, PRESSURE_ADVANCE_MODE_SETTING, type SlicingTarget } from '@printstream/shared'
 import yazl from 'yazl'
 import { validatePreparedSlicingProject } from './prepared-slicing-validation.js'
 import { validateZipArchiveLimits } from './three-mf-internal.js'
@@ -228,6 +228,153 @@ test('does not repeat the browser mesh weld while issuing a proof', async () => 
   try {
     const projectPath = await writeProject(dir, { fileName: 'unwelded.3mf', rootModel: UNWELDED_ROOT_MODEL })
     await validatePreparedSlicingProject({ projectPath, target })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('accepts Bambu P1S project with all five calibrations saved and applied', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'prepared-validation-all-calibrations-'))
+  try {
+    const calibratedTarget: SlicingTarget = {
+      ...target,
+      filamentMappings: [{
+        ...target.filamentMappings![0]!,
+        settingOverrides: {
+          nozzle_temperature: '210',
+          nozzle_temperature_initial_layer: '210',
+          filament_flow_ratio: '0.931',
+          enable_pressure_advance: '1',
+          pressure_advance: '0.0060',
+          [PRESSURE_ADVANCE_MODE_SETTING]: 'native',
+          filament_retraction_length: '1.0',
+          filament_max_volumetric_speed: '25'
+        }
+      }]
+    }
+    const settings = {
+      ...validSettings(),
+      nozzle_temperature: ['210'],
+      nozzle_temperature_initial_layer: ['210'],
+      filament_flow_ratio: ['0.931'],
+      enable_pressure_advance: ['1'],
+      pressure_advance: ['0.0060'],
+      filament_retraction_length: ['1.0'],
+      filament_max_volumetric_speed: ['25'],
+      filament_start_gcode: ['; default start\n; PrintStream pressure advance begin\nM400\nM900 K0.006\n; PrintStream pressure advance end\n']
+    }
+    const projectPath = await writeProject(dir, { projectSettings: JSON.stringify(settings) })
+    await validatePreparedSlicingProject({ projectPath, target: calibratedTarget })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('accepts Bambu P1S project with calibrations excluding pressure advance', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'prepared-validation-no-pa-'))
+  try {
+    const noPaTarget: SlicingTarget = {
+      ...target,
+      filamentMappings: [{
+        ...target.filamentMappings![0]!,
+        settingOverrides: {
+          nozzle_temperature: '210',
+          filament_flow_ratio: '0.931',
+          filament_retraction_length: '1.0',
+          filament_max_volumetric_speed: '25'
+        }
+      }]
+    }
+    const settings = {
+      ...validSettings(),
+      nozzle_temperature: ['210'],
+      filament_flow_ratio: ['0.931'],
+      filament_retraction_length: ['1.0'],
+      filament_max_volumetric_speed: ['25']
+    }
+    const projectPath = await writeProject(dir, { projectSettings: JSON.stringify(settings) })
+    await validatePreparedSlicingProject({ projectPath, target: noPaTarget })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('rejects Bambu P1S project when enable_pressure_advance is 1 but filament_start_gcode is missing K command', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'prepared-validation-missing-k-gcode-'))
+  try {
+    const calibratedTarget: SlicingTarget = {
+      ...target,
+      filamentMappings: [{
+        ...target.filamentMappings![0]!,
+        settingOverrides: {
+          enable_pressure_advance: '1',
+          pressure_advance: '0.0060',
+          [PRESSURE_ADVANCE_MODE_SETTING]: 'native'
+        }
+      }]
+    }
+    const settings = {
+      ...validSettings(),
+      enable_pressure_advance: ['1'],
+      pressure_advance: ['0.0060'],
+      filament_start_gcode: ['; unmodified script\n']
+    }
+    const projectPath = await writeProject(dir, { projectSettings: JSON.stringify(settings) })
+    await assert.rejects(
+      validatePreparedSlicingProject({ projectPath, target: calibratedTarget }),
+      /Material 1 is missing the generated pressure advance start G-code/
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('accepts multi-material setup where slot 1 has calibrations and slot 2 has none', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'prepared-validation-multimat-'))
+  try {
+    const multiTarget: SlicingTarget = {
+      ...target,
+      filamentMappings: [
+        {
+          projectFilamentId: 1,
+          profileId: buildBuiltinSlicingPresetId('filament', FILAMENT_NAME),
+          source: 'manual',
+          settingOverrides: {
+            enable_pressure_advance: '1',
+            pressure_advance: '0.0060',
+            [PRESSURE_ADVANCE_MODE_SETTING]: 'native',
+            filament_flow_ratio: '0.931'
+          }
+        },
+        {
+          projectFilamentId: 2,
+          profileId: buildBuiltinSlicingPresetId('filament', FILAMENT_NAME),
+          source: 'manual'
+        }
+      ]
+    }
+    const base = validSettings()
+    const settings = {
+      ...base,
+      filament_settings_id: [FILAMENT_NAME, FILAMENT_NAME],
+      filament_ids: ['GFA00', 'GFA00'],
+      filament_type: ['PLA', 'PLA'],
+      filament_colour: ['#FFFFFF', '#000000'],
+      filament_nozzle_map: ['0', '0'],
+      filament_density: ['1.24', '1.24'],
+      filament_diameter: ['1.75', '1.75'],
+      enable_pressure_advance: ['1', '0'],
+      pressure_advance: ['0.0060', '0.02'],
+      filament_flow_ratio: ['0.931', '0.99'],
+      nozzle_temperature: ['225', '225'],
+      nozzle_temperature_initial_layer: ['220', '220'],
+      filament_start_gcode: [
+        '; slot1\n; PrintStream pressure advance begin\nM400\nM900 K0.006\n; PrintStream pressure advance end\n',
+        '; slot2 unmodified\n'
+      ]
+    }
+    const projectPath = await writeProject(dir, { projectSettings: JSON.stringify(settings) })
+    await validatePreparedSlicingProject({ projectPath, target: multiTarget })
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

@@ -190,6 +190,10 @@ test('local normalization fixes stored cloud shapes without touching scalars or 
   })
   assert.deepEqual(normalizeLocalPresetValue('nozzle_temperature', '240'), ['240'])
   assert.equal(normalizeLocalPresetValue('layer_height', '0.2'), '0.2')
+  assert.deepEqual(
+    normalizeLocalPresetValue('filament_start_gcode', '; default\nM900 K0.006\n; end\n'),
+    ['; default\nM900 K0.006\n; end\n']
+  )
 })
 
 test('a header key holding several values is refused rather than guessed at', () => {

@@ -49,11 +49,63 @@ test('re-authoring replaces generated K, preserves custom commands, and supports
   assert.equal(off[1]!.filament_start_gcode, 'M900 K0.01\n')
 })
 
-test('no selection leaves scripts alone, and non-Bambu machines keep native pressure advance', () => {
+test('no selection leaves scripts alone, and non-Bambu machines keep native pressure advance without metadata', () => {
   assert.deepEqual(withFilamentPressureAdvance({ printer_model: 'H2D' }, {}, []), {})
-  const overrides = { 1: { enable_pressure_advance: '1', pressure_advance: '0.03' } }
-  assert.equal(withFilamentPressureAdvance({ printer_model: 'Voron' }, overrides, []), overrides)
+  const overrides = { 1: { enable_pressure_advance: '1', pressure_advance: '0.03', [PRESSURE_ADVANCE_MODE_SETTING]: 'linear' } }
+  const result = withFilamentPressureAdvance({ printer_model: 'Voron' }, overrides, [])
+  assert.deepEqual(result, { 1: { enable_pressure_advance: '1', pressure_advance: '0.03' } })
+  assert.equal(result[1]![PRESSURE_ADVANCE_MODE_SETTING], undefined)
   assert.throws(() => withFilamentPressureAdvance({ printer_model: 'H2D' }, {
     1: { enable_pressure_advance: '1', pressure_advance: 'NaN' }
   }, []), /K value/)
+})
+
+test('Bambu P1S detects printer via compatible_printers and applies K = 0.0060', () => {
+  const filamentPreset = {
+    compatible_printers: ['Bambu Lab P1S 0.4 nozzle'],
+    filament_start_gcode: ['; default start\n']
+  }
+  const overrides = {
+    1: {
+      enable_pressure_advance: '1',
+      pressure_advance: '0.0060',
+      [PRESSURE_ADVANCE_MODE_SETTING]: 'native',
+      nozzle_temperature: '210',
+      filament_flow_ratio: '0.931',
+      filament_retraction_length: '1.0',
+      filament_max_volumetric_speed: '25'
+    }
+  }
+  const result = withFilamentPressureAdvance(filamentPreset, overrides, [])
+  assert.equal(result[1]![PRESSURE_ADVANCE_MODE_SETTING], undefined)
+  assert.match(String(result[1]!.filament_start_gcode), /M400\nM900 K0\.006\n/)
+  assert.doesNotMatch(String(result[1]!.filament_start_gcode), /L1000/)
+  assert.equal(result[1]!.nozzle_temperature, '210')
+  assert.equal(result[1]!.filament_flow_ratio, '0.931')
+  assert.equal(result[1]!.filament_retraction_length, '1.0')
+  assert.equal(result[1]!.filament_max_volumetric_speed, '25')
+})
+
+test('legacy calibration metadata without pressureAdvanceMode defaults to native', () => {
+  const record = { printer_model: 'P1S', filament_start_gcode: ['; default\n'] }
+  const overrides = { 1: { enable_pressure_advance: '1', pressure_advance: '0.0060' } }
+  const result = withFilamentPressureAdvance(record, overrides, [])
+  assert.match(String(result[1]!.filament_start_gcode), /M400\nM900 K0\.006\n/)
+  assert.doesNotMatch(String(result[1]!.filament_start_gcode), /L1000/)
+})
+
+test('multi-material: slot 1 calibrated, slot 2 uncalibrated', () => {
+  const record = {
+    printer_model: 'Bambu Lab P1S',
+    filament_start_gcode: ['; slot1\n', '; slot2\n']
+  }
+  const overrides = {
+    1: { enable_pressure_advance: '1', pressure_advance: '0.0060', [PRESSURE_ADVANCE_MODE_SETTING]: 'linear' },
+    2: { filament_flow_ratio: '0.98' }
+  }
+  const result = withFilamentPressureAdvance(record, overrides, [])
+  assert.match(String(result[1]!.filament_start_gcode), /M900 K0\.006 L1000 M10/)
+  assert.equal(result[1]![PRESSURE_ADVANCE_MODE_SETTING], undefined)
+  assert.equal(result[2]!.filament_start_gcode, undefined)
+  assert.equal(result[2]!.filament_flow_ratio, '0.98')
 })
