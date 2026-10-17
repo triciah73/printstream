@@ -8,7 +8,15 @@
  */
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { ProcessConfig, SlicingPresetFile } from '@printstream/shared'
+import {
+  isFilamentVariantOption,
+  isPrintVariantOption,
+  normalizeLocalPresetRecord,
+  normalizeLocalPresetValue,
+  type ProcessConfig,
+  type SlicingPresetFile,
+  type SlicingPresetKind
+} from '@printstream/shared'
 import { buildFilamentSlotCoverage, type FilamentSlotRequest } from './filament-slot-coverage.js'
 import { materializePortableBedAssets } from './portable-bed-assets.js'
 import { sanitizeProfileFileName } from './profile-file-name.js'
@@ -148,7 +156,8 @@ async function materializeProfileFile(
     )
     const sanitized = sanitizeBuiltinSlicerProfileJson(builtinContent)
     if (overrides && Object.keys(overrides).length > 0) {
-      await writeFile(profilePath, applyProfileSettingOverrides(sanitized, overrides))
+      const parsed = JSON.parse(sanitized) as Record<string, unknown>
+      await writeFile(profilePath, `${JSON.stringify(applyProfileSettingOverrides(parsed, profile.kind, overrides), null, 2)}\n`)
       return profilePath
     }
     await writeFile(profilePath, sanitized)
@@ -162,10 +171,8 @@ async function materializeProfileFile(
   // Custom (User) presets are sparse diffs and the BambuStudio CLI does not resolve a
   // process/machine profile's `inherits` chain on --load-settings, so merge the diff onto its
   // system base before handing it to the CLI.
-  let resolved = await resolveCustomProfileConfig(profile.content, profile.kind, profileDir) as ProcessConfig
-  if (overrides && Object.keys(overrides).length > 0) {
-    for (const [key, value] of Object.entries(overrides)) resolved[key] = value
-  }
+  const merged = await resolveCustomProfileConfig(profile.content, profile.kind, profileDir)
+  let resolved = applyProfileSettingOverrides(merged, profile.kind, overrides ?? {}) as ProcessConfig
   if (profile.kind === 'machine') {
     resolved = await materializePortableBedAssets(resolved, outputDir)
   }
@@ -173,9 +180,37 @@ async function materializeProfileFile(
   return profilePath
 }
 
-/** Apply verbatim override values to serialized builtin profile JSON. */
-function applyProfileSettingOverrides(profileJson: string, overrides: Record<string, string | string[]>): string {
-  const parsed = JSON.parse(profileJson) as Record<string, unknown>
-  for (const [key, value] of Object.entries(overrides)) parsed[key] = value
-  return `${JSON.stringify(parsed, null, 2)}\n`
+/**
+ * Normalize a resolved preset to the JSON shapes the CLI reads, then apply overrides in that shape.
+ *
+ * Overrides arrive as scalars (`nozzle_temperature: '240'` from calibration) for options BambuStudio
+ * stores as vectors, and a stored preset may hold a vector in its serialized string form. Both are
+ * converted by the option's own shape (`normalizeLocalPresetValue`), never by splitting on commas.
+ * A single override value for a per-extruder-variant option is written to every variant the preset
+ * declares, so a two-variant P1S profile gets `["240", "240"]`, not a one-element list.
+ */
+function applyProfileSettingOverrides(
+  record: Record<string, unknown>,
+  kind: SlicingPresetKind,
+  overrides: Record<string, string | string[]>
+): Record<string, unknown> {
+  const normalized = normalizeLocalPresetRecord(record)
+  const variantRows = variantRowCount(normalized, kind)
+  for (const [key, override] of Object.entries(overrides)) {
+    const value = normalizeLocalPresetValue(key, override)
+    normalized[key] = Array.isArray(value) && value.length === 1 && variantRows > 1 && isVariantOption(kind, key)
+      ? Array.from({ length: variantRows }, () => value[0])
+      : value
+  }
+  return normalized
+}
+
+/** Variant rows a single preset declares (`*_extruder_variant`), or 0 when it declares none. */
+function variantRowCount(record: Record<string, unknown>, kind: SlicingPresetKind): number {
+  const declared = kind === 'filament' ? record.filament_extruder_variant : kind === 'process' ? record.print_extruder_variant : undefined
+  return Array.isArray(declared) ? declared.length : 0
+}
+
+function isVariantOption(kind: SlicingPresetKind, key: string): boolean {
+  return kind === 'filament' ? isFilamentVariantOption(key) : kind === 'process' && isPrintVariantOption(key)
 }

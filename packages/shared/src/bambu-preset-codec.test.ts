@@ -3,7 +3,9 @@ import { test } from 'node:test'
 import {
   bambuPresetCodecInternals,
   decodeCloudPresetSetting,
-  encodeCloudPresetSetting
+  encodeCloudPresetSetting,
+  normalizeLocalPresetRecord,
+  normalizeLocalPresetValue
 } from './bambu-preset-codec.js'
 
 const { escapeStringsCStyle, unescapeStringsCStyle } = bambuPresetCodecInternals
@@ -125,4 +127,71 @@ test('envelope fields never leak into a pushed payload', () => {
   })
 
   assert.deepEqual(Object.keys(encoded), ['filament_type'])
+})
+
+test('filament_id is a scalar, as BambuStudio loads it and bundled presets store it', () => {
+  // `load_from_json` copies it into a std::string; an array fails the whole CLI run (exit 251).
+  assert.equal(decodeCloudPresetSetting({ filament_id: 'P6c152cb' }).filament_id, 'P6c152cb')
+  // A preset pulled before this fix still holds the array: it re-pushes as the bare scalar.
+  assert.equal(encodeCloudPresetSetting({ filament_id: ['P6c152cb'] }).filament_id, 'P6c152cb')
+})
+
+test('loop-declared filament override options decode as vectors, nil included', () => {
+  // BambuStudio declares these with `add_nullable` in a loop over filament_extruder_override_keys /
+  // filament_overhang_override_keys, so a table built only from `this->add("key")` missed them and
+  // the cloud form `"25,25"` was stored as-is.
+  const decoded = decodeCloudPresetSetting({
+    filament_bridge_speed: '25,25',
+    filament_retraction_length: 'nil,nil',
+    filament_retract_when_changing_layer: '1,nil',
+    filament_retract_before_wipe: '100%,nil'
+  })
+  assert.deepEqual(decoded.filament_bridge_speed, ['25', '25'])
+  assert.deepEqual(decoded.filament_retraction_length, ['nil', 'nil'])
+  assert.deepEqual(decoded.filament_retract_when_changing_layer, ['1', 'nil'])
+  assert.deepEqual(decoded.filament_retract_before_wipe, ['100%', 'nil'])
+  assert.equal(encodeCloudPresetSetting(decoded).filament_bridge_speed, '25,25')
+})
+
+test('enum and point vectors split on the comma they serialize with', () => {
+  // ConfigOptionEnumsGeneric and ConfigOptionPoints join on ',', only ConfigOptionStrings uses ';'.
+  const decoded = decodeCloudPresetSetting({
+    filament_z_hop_types: 'nil,Spiral Lift',
+    printable_area: '0x0,256x0,256x256,0x256'
+  })
+  assert.deepEqual(decoded.filament_z_hop_types, ['nil', 'Spiral Lift'])
+  assert.deepEqual(decoded.printable_area, ['0x0', '256x0', '256x256', '0x256'])
+  assert.deepEqual(encodeCloudPresetSetting(decoded), {
+    filament_z_hop_types: 'nil,Spiral Lift',
+    printable_area: '0x0,256x0,256x256,0x256'
+  })
+})
+
+test('local normalization fixes stored cloud shapes without touching scalars or unknown keys', () => {
+  const normalized = normalizeLocalPresetRecord({
+    filament_id: ['P6c152cb'],
+    name: 'My PLA',
+    filament_bridge_speed: '25,25',
+    nozzle_temperature: ['220', '220'],
+    compatible_printers: 'Bambu Lab P1S 0.4 nozzle, rev B',
+    filament_notes: 'dry, then print',
+    compatible_printers_condition: '',
+    some_future_option: '1,2'
+  })
+  assert.deepEqual(normalized, {
+    filament_id: 'P6c152cb',
+    name: 'My PLA',
+    filament_bridge_speed: ['25', '25'],
+    nozzle_temperature: ['220', '220'],
+    compatible_printers: ['Bambu Lab P1S 0.4 nozzle, rev B'],
+    filament_notes: 'dry, then print',
+    compatible_printers_condition: '',
+    some_future_option: '1,2'
+  })
+  assert.deepEqual(normalizeLocalPresetValue('nozzle_temperature', '240'), ['240'])
+  assert.equal(normalizeLocalPresetValue('layer_height', '0.2'), '0.2')
+})
+
+test('a header key holding several values is refused rather than guessed at', () => {
+  assert.throws(() => normalizeLocalPresetRecord({ filament_id: ['GFA00', 'GFL99'] }), /filament_id must be a single string/)
 })

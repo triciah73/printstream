@@ -44,11 +44,22 @@ interface OptionShape {
  * silently go stale the way a full hand-maintained exception list did.
  */
 const NON_PRINT_CONFIG_OPTION_SHAPES: Record<string, OptionShape> = {
-  filament_id: { vector: true, stringLike: true },
+  // A scalar: `ConfigBase::load_from_json` reads it into a `std::string`, so an array there fails
+  // the whole CLI run (`type must be string, but is array`, exit 251). Bundled presets agree.
+  filament_id: { vector: false, stringLike: true },
   name: { vector: false, stringLike: true },
   version: { vector: false, stringLike: true },
   from: { vector: false, stringLike: true }
 }
+
+/**
+ * Preset keys `ConfigBase::load_from_json` copies straight into a `std::string` instead of handing
+ * to an option's deserializer (`BBL_JSON_KEY_*` in `Preset.hpp`). Any of them arriving as an array
+ * aborts the CLI with nlohmann's `type_error.302` before a single option is read.
+ */
+const CLI_STRING_HEADER_KEYS = new Set([
+  'version', 'name', 'url', 'type', 'setting_id', 'filament_id', 'from', 'description', 'instantiation', 'inherits'
+])
 
 function optionShape(key: string): OptionShape | null {
   return BAMBU_PRESET_OPTION_SHAPES[key] ?? NON_PRINT_CONFIG_OPTION_SHAPES[key] ?? null
@@ -161,6 +172,9 @@ function encodeValue(key: string, value: unknown): unknown {
 
   const elements = value.map((entry) => String(entry))
   const shape = optionShape(key)
+  // A scalar stored as a one-element array (presets pulled before `filament_id` was known to be a
+  // scalar) goes back as the scalar, not as a quoted vector.
+  if (shape && !shape.vector && elements.length === 1) return elements[0]
   // An unknown key that arrived as an array is still a vector: join it the safe way
   // (c-style escaping round-trips a numeric element unchanged, a `;` in a string is
   // only preserved by quoting).
@@ -201,6 +215,38 @@ export function encodeCloudPresetSetting(record: Record<string, unknown>): Recor
     encoded[key] = encodeValue(key, value)
   }
   return encoded
+}
+
+/**
+ * One option value in local (`.json` preset) form, the shape BambuStudio's JSON loader and its
+ * bundled presets use: a known vector option given in its serialized string form (`"25,25"`,
+ * `"nil,nil"`, `"240"`) becomes the array it serializes, split by that option's own rule rather than
+ * on every comma. Values already in local form, scalar options and unknown keys pass through.
+ */
+export function normalizeLocalPresetValue(key: string, value: unknown): unknown {
+  if (typeof value !== 'string') return value
+  return optionShape(key)?.vector ? decodeValue(key, value) : value
+}
+
+/**
+ * A stored preset record in the form `slicer-cli --load-settings/--load-filaments` reads.
+ *
+ * Presets pulled from Bambu Cloud before the shape table covered the loop-declared filament
+ * overrides still hold those as serialized strings, and `filament_id` as a one-element array. The
+ * former load (the CLI deserializes a string as-is) but break anything reading the value by element;
+ * the latter fails the whole run. Normalizing here repairs saved presets without a data migration.
+ */
+export function normalizeLocalPresetRecord(record: Record<string, unknown>): Record<string, unknown> {
+  const normalized: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(record)) {
+    if (CLI_STRING_HEADER_KEYS.has(key) && Array.isArray(value)) {
+      if (value.length > 1) throw new Error(`Preset key ${key} must be a single string, got ${value.length} values`)
+      normalized[key] = value.length === 0 ? '' : String(value[0])
+      continue
+    }
+    normalized[key] = normalizeLocalPresetValue(key, value)
+  }
+  return normalized
 }
 
 /** Exported for the round-trip tests; not part of the sync surface. */

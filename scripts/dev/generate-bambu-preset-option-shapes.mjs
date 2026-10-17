@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Generates a COMPLETE key -> { vector, stringLike } shape table for every option BambuStudio's
- * `PrintConfig.cpp` defines via `this->add(...)`.
+ * `PrintConfig.cpp` defines, via `this->add(...)` or the override-key loops.
  *
  * WHY THIS EXISTS: `packages/shared/src/bambu-preset-codec.ts` converts between Bambu Cloud's
  * serialized `ConfigOption::serialize()` string form and a local preset's array form. Getting an
@@ -35,10 +35,33 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..', '..')
 
 /**
- * The `mapType` field types whose serialized form is c-style-escaped and semicolon-joined
- * (matching `bambu-preset-codec.ts`'s own `STRING_LIKE_TYPES`) rather than comma-joined.
+ * Whether a vector option's serialized form is c-style-escaped and semicolon-joined rather than
+ * comma-joined. Only `ConfigOptionStrings` is: enum and point vectors serialize comma-joined
+ * (`ConfigOptionEnumsGeneric::serialize`, `ConfigOptionPoints::serialize`), and `load_from_json`
+ * likewise only switches to `;` + escaping for `coStrings`. `coPointsGroups` joins on `#`, which the
+ * codec has no split for, so it stays string-like: its serialized value is kept as one element.
  */
-const STRING_LIKE_FIELD_TYPES = new Set(['string', 'enum', 'point'])
+function isStringLike(coType) {
+  return /^coStrings?(Nullable)?$/.test(coType) || /^coPointsGroups/.test(coType)
+}
+
+/**
+ * Option keys PrintConfig.cpp declares in a LOOP rather than with their own `this->add("key")`:
+ * `def = this->add_nullable(opt_key, it_opt->second.type)` over these vectors, each key copying the
+ * type of the printer/process option it shadows (the key minus its `filament_` prefix). Without
+ * them the table missed every filament retraction/wipe/z-hop/overhang override, and the codec left
+ * their cloud form (`"nil,nil"`) un-split.
+ */
+const LOOP_DECLARED_OVERRIDE_LISTS = ['filament_extruder_override_keys', 'filament_overhang_override_keys']
+
+function extractCppStringList(content, name) {
+  const decl = `${name} = {`
+  const start = content.indexOf(decl)
+  if (start === -1) throw new Error(`${name} not found: PrintConfig.cpp changed shape`)
+  const end = content.indexOf('};', start)
+  const body = content.slice(start + decl.length, end).replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '')
+  return [...body.matchAll(/"([A-Za-z_0-9]+)"/g)].map((m) => m[1])
+}
 
 function parseArgs(argv) {
   let src = path.join(repoRoot, 'tmp', 'bambustudio-src')
@@ -63,8 +86,15 @@ function main() {
 
   const shapes = {}
   for (const [key, { coType }] of blocks) {
-    const { fieldType, vector } = mapType(coType)
-    shapes[key] = { vector, stringLike: STRING_LIKE_FIELD_TYPES.has(fieldType) }
+    shapes[key] = { vector: mapType(coType).vector, stringLike: isStringLike(coType) }
+  }
+  for (const list of LOOP_DECLARED_OVERRIDE_LISTS) {
+    for (const key of extractCppStringList(content, list)) {
+      if (shapes[key]) continue
+      const base = blocks.get(key.replace(/^filament_/, ''))
+      if (!base) throw new Error(`${list} entry ${key} has no base option to copy its type from`)
+      shapes[key] = { vector: mapType(base.coType).vector, stringLike: isStringLike(base.coType) }
+    }
   }
 
   const sortedKeys = Object.keys(shapes).sort()
@@ -78,7 +108,7 @@ function main() {
  *
  * Every option BambuStudio's \`PrintConfig.cpp\` defines (${sortedKeys.length} keys), mapped to
  * whether it is a VECTOR option and whether its elements are STRING-LIKE (c-style-escaped,
- * semicolon-joined) as opposed to numeric/boolean (comma-joined). Consumed by
+ * semicolon-joined) as opposed to comma-joined (numeric, boolean, enum, point). Consumed by
  * \`bambu-preset-codec.ts\` to convert between Bambu Cloud's serialized \`ConfigOption::serialize()\`
  * string form and a local preset's array form without guessing at an unrecognized option's shape.
  *
