@@ -338,3 +338,37 @@ test('a process preset declaring no printers fits any machine', () => {
   assert.equal(processPresetFitsMachine({ layer_height: ['0.2'] }, 'Bambu Lab A1 0.4 nozzle'), true)
   assert.equal(processPresetFitsMachine(null, 'Bambu Lab A1 0.4 nozzle'), true)
 })
+
+test('a save on the same printer preset with a newly chosen process preset authors the process preset and overrides', async () => {
+  const chosenProcessId = buildBuiltinSlicingPresetId('process', '0.08mm Extra Fine @BBL P1S')
+  const passes = bakePassesFor(save({
+    retarget: retargetTo({
+      processProfileId: chosenProcessId,
+      processSettingOverrides: { enable_support: '1', sparse_infill_density: '35%' }
+    })
+  }), {
+    ...OPTIONS,
+    resolvers: {
+      ...RESOLVERS,
+      machine: async () => ({ config: { printer_model: ['Bambu Lab P1S'] }, name: 'Bambu Lab P1S 0.4 nozzle' }),
+      process: async () => ({
+        name: '0.08mm Extra Fine @BBL P1S',
+        config: {
+          print_settings_id: '0.08mm Extra Fine @BBL P1S',
+          layer_height: '0.08',
+          compatible_printers: ['Bambu Lab P1S 0.4 nozzle']
+        }
+      }) as never
+    }
+  })
+
+  const plan = await passes.machineRetarget?.(P1S_PROJECT)
+  assert.ok(plan, 'a retarget plan is generated for the process change')
+  assert.deepEqual(plan.machineConfig, {}, 'machine config is not re-authored')
+  assert.equal(plan.printerSettingsId, 'Bambu Lab P1S 0.4 nozzle')
+  assert.equal(plan.processConfig?.print_settings_id, '0.08mm Extra Fine @BBL P1S')
+  assert.equal(plan.processConfig?.layer_height, '0.08')
+  assert.deepEqual(plan.processSettingOverrides, { enable_support: '1', sparse_infill_density: '35%' })
+  assert.equal(plan.filamentRebinds, null, 'filament slots are not rebound')
+})
+

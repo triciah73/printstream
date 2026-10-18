@@ -173,11 +173,11 @@ async function sameModelPresetPlan(
   const current = typeof projectSettings.printer_settings_id === 'string'
     ? projectSettings.printer_settings_id.trim()
     : null
-  if (current && current === resolved.name) return null
-  if (retarget.printerProfileChosen !== true
-    && projectMatchesNozzleDiameters(projectSettings, retarget.nozzleDiameters ?? [])) {
-    return null
-  }
+  const machineUnchanged = Boolean(
+    (current && current === resolved.name)
+    || (retarget.printerProfileChosen !== true
+        && projectMatchesNozzleDiameters(projectSettings, retarget.nozzleDiameters ?? []))
+  )
 
   // The PROCESS preset follows only when it genuinely changed. Changing a nozzle re-picks it in the
   // dialog (a 0.2 process preset is not compatible with a 0.4 machine), and a save that ignored that
@@ -186,6 +186,18 @@ async function sameModelPresetPlan(
   // real re-pick from an ordinary save, where both are the same and nothing is written, which is the
   // over-rewrite this branch exists to avoid.
   const processConfig = await resolveChangedProcessConfig(projectSettings, retarget, slicerTargetId, options, resolved.name)
+
+  if (machineUnchanged) {
+    if (!processConfig) return null
+    return {
+      machineConfig: {},
+      printerSettingsId: typeof projectSettings.printer_settings_id === 'string' ? projectSettings.printer_settings_id : resolved.name,
+      printerModel: firstProfileString(resolved.config.printer_model) ?? retarget.printerModel ?? '',
+      processConfig,
+      ...(processConfig ? { processSettingOverrides: retarget.processSettingOverrides ?? {} } : {}),
+      filamentRebinds: null
+    }
+  }
   // Deliberately NO process fallback on this branch, unlike the cross-model retarget. This branch's
   // contract is "author the machine, leave the process alone", and reselecting here would overwrite
   // every process key on an ordinary nozzle change, discarding values the user tuned by hand in an
@@ -265,7 +277,7 @@ async function resolveChangedProcessConfig(
       console.warn(`[editor] the chosen process preset does not fit ${machinePresetName}; keeping the project's`)
       return null
     }
-    return body.config ?? null
+    return body.config ? { ...body.config, ...(body.name ? { name: body.name } : {}) } : null
   } catch (error) {
     rethrowCancellation(error, options.signal)
     // Best effort, as everywhere in this pass: a process preset that will not resolve leaves the

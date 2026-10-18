@@ -8,6 +8,7 @@ import { inspectProjectInheritsGroup, repairInheritsGroup } from '../repairs/inh
 import { inspectProjectFlushVolumesMatrix, repairFlushMultiplier, repairFlushVolumesMatrix } from '../flush-volumes-matrix.js'
 import { inspectProjectFilamentSelfIndex, repairFilamentSelfIndex } from '../filament-variant-index.js'
 import { dropEngineHostileOverrides } from '../settings-value-guard.js'
+import { extractProcessOverriddenKeys, filamentSlotCount, withChangedFromSystemSlot } from '../three-mf-project-config.js'
 import { PRINTSTREAM_MODEL_KIND_KEY, PRINTSTREAM_MODEL_KIND_OBJECT_EXPORT } from './index-parser.js'
 
 /**
@@ -76,8 +77,14 @@ export function applyModelKindMarker(projectSettingsJson: string): string {
 /**
  * Merge global process overrides into `project_settings.config` using BambuStudio's
  * serialized string or string-array values. Unparseable JSON is left unchanged.
+ * Also updates `different_settings_to_system[0]` so BambuStudio and PrintStream recognize
+ * the overrides on reopening, while preserving unrelated existing process overrides.
  */
-export function applyGlobalProcessOverrides(projectSettingsJson: string, overrides: Record<string, string | string[]>): string {
+export function applyGlobalProcessOverrides(
+  projectSettingsJson: string,
+  overrides: Record<string, string | string[]>,
+  clearedKeys?: readonly string[]
+): string {
   let parsed: unknown
   try {
     parsed = JSON.parse(projectSettingsJson)
@@ -90,6 +97,35 @@ export function applyGlobalProcessOverrides(projectSettingsJson: string, overrid
   // resulting throw abandons every key it had not yet applied (`settings-value-guard.ts` has the
   // full trace). Dropping loses nothing: an empty value says only that the box is empty, and
   // omitting the override leaves the setting at whatever it already was.
-  for (const [key, value] of Object.entries(dropEngineHostileOverrides(overrides))) record[key] = value
+  const hostileDropped = dropEngineHostileOverrides(overrides)
+  for (const [key, value] of Object.entries(hostileDropped)) record[key] = value
+
+  const previouslyRecorded = extractProcessOverriddenKeys(record.different_settings_to_system)
+  const clearedSet = new Set(clearedKeys ?? [])
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === '' || (Array.isArray(value) && value.length === 0)) {
+      clearedSet.add(key)
+    }
+  }
+
+  const stillRecorded = new Set<string>()
+  for (const key of previouslyRecorded) {
+    if (!clearedSet.has(key)) {
+      stillRecorded.add(key)
+    }
+  }
+  for (const key of Object.keys(hostileDropped)) {
+    if (!clearedSet.has(key)) {
+      stillRecorded.add(key)
+    }
+  }
+
+  const filamentCount = filamentSlotCount(record)
+  record.different_settings_to_system = withChangedFromSystemSlot(
+    record.different_settings_to_system,
+    0,
+    [...stillRecorded],
+    filamentCount
+  )
   return JSON.stringify(record)
 }

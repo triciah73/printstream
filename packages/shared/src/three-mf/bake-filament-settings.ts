@@ -14,6 +14,7 @@ import { resizeParallelPresetRecord } from '../three-mf-project-config.js'
 import { remapMixedFilamentComponentIds, serializeMixedFilamentGradientCurve } from '../mixed-filament.js'
 import { rebuildFilamentSelfIndex, repairFilamentSelfIndex } from '../filament-variant-index.js'
 import type { SceneEditFilament } from '../slicing.js'
+import { brandFromPresetName } from '../bambu-filament-presets.js'
 import { normalizeColor, sliceExtruderForNozzleId, stringArray } from './index-parser.js'
 import { filamentSlotIdRemap, isIdentityFilamentSlotRemap } from './filament-slot-remap.js'
 
@@ -33,6 +34,7 @@ function filamentColourOut(value: string): string {
 const FILAMENT_IDENTITY_KEYS = new Set([
   'filament_colour',
   'filament_type',
+  'filament_vendor',
   'filament_settings_id',
   'filament_ids',
   'filament_nozzle_map',
@@ -508,6 +510,31 @@ export function applyFilamentList(projectSettingsJson: string, filaments: SceneE
         // slot that CHANGED material without a resolvable id reports unknown rather than lying.
         filament.filamentId ?? (changedAt(i) ? '' : previousIdAt(i) ?? '')
       ))
+    }
+  }
+
+  // `filament_vendor` records the brand/manufacturer for each slot (e.g. ["Polymaker", "Bambu Lab"]).
+  // Without authoring this parallel array, switching a material left the old material's vendor in place,
+  // causing calibration matching on reopen to look for the old brand (e.g. searching "Bambu" instead
+  // of "Polymaker") and silently dropping calibrations.
+  {
+    const previousVendors = Array.isArray(record.filament_vendor) ? record.filament_vendor : []
+    const previousVendorAt = (index: number): string | null =>
+      (typeof previousVendors[index] === 'string' && (previousVendors[index] as string).trim()
+        ? (previousVendors[index] as string).trim()
+        : null)
+    const changedAt = materialChangedBySlot ?? (() => false)
+    if (filaments.some((filament) => filament.vendor) || previousVendors.length > 0) {
+      record.filament_vendor = filaments.map((filament, i) => {
+        if (filament.vendor && filament.vendor.trim()) {
+          return filament.vendor.trim()
+        }
+        if (changedAt(i)) {
+          const inferred = filament.settingsId ? brandFromPresetName(filament.settingsId) : null
+          return inferred && inferred !== 'Other' ? inferred : ''
+        }
+        return previousVendorAt(i) ?? (filament.settingsId ? brandFromPresetName(filament.settingsId) : '')
+      })
     }
   }
 

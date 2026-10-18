@@ -1003,9 +1003,15 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
       const hasSource = filament.sourceIndex != null && filament.sourceIndex < baseProjectFilaments.length
       const sourceIndex = hasSource ? filament.sourceIndex as number : 0
       const selectedOption = materialOptions.find((option) => option.id === filamentMaterialOptionIds[filament.projectFilamentId]) ?? null
+      const matchedProfile = selectedOption?.profileId
+        ? filamentProfiles.find((profile) => profile.id === selectedOption.profileId)
+        : null
+      const authoritativeVendor = matchedProfile?.filamentVendor?.trim()
+        || (selectedOption?.brand && selectedOption.brand !== 'Other' ? selectedOption.brand.trim() : null)
       return {
         color: normalizeSliceFilamentColor(filamentColors[filament.projectFilamentId] ?? filament.color ?? '#FFFFFF'),
         type: selectedOption?.materialType ?? (hasSource ? null : 'PLA'),
+        vendor: authoritativeVendor ?? null,
         // The selected preset name so the material choice persists as `filament_settings_id`.
         // Null keeps the slot's existing preset. Only a RESOLVED preset's name may persist: a
         // loaded AMS option with no matched profile carries the tray's display identity in

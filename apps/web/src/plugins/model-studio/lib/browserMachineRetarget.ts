@@ -243,7 +243,7 @@ async function resolveTargetProcessConfig(
       console.warn(`[editor] the chosen process preset does not fit ${machinePresetName}; keeping the project's`)
       return null
     }
-    return body.config
+    return body.config ? { ...body.config, ...(body.name ? { name: body.name } : {}) } : null
   } catch (error) {
     rethrowCancellation(error, signal)
     // Best-effort by contract: the project keeps its embedded process rather than blocking the

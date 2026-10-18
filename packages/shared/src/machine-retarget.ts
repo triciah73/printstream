@@ -29,6 +29,7 @@ import { rebindProjectFilamentPhysics, type FilamentSlotRebind } from './filamen
 import { machineSettingsCatalog } from './machine-settings.js'
 import {
   extractChangedFromSystemKeys,
+  filamentSlotCount,
   machinePresetSlotIndexFor,
   withChangedFromSystemSlot
 } from './three-mf-project-config.js'
@@ -379,7 +380,7 @@ export function applyProcessProfileToProjectSettings(
     if (!PRINT_PRESET_OPTIONS.has(key)) continue
     next[key] = cloneValue(value)
   }
-  const name = typeof processProfile.name === 'string' ? processProfile.name.trim() : ''
+  const name = firstProfileString(processProfile.name) ?? firstProfileString(processProfile.print_settings_id) ?? ''
   if (name) {
     next.print_settings_id = name
     // Same staleness as the machine slot: slot 0 names the process preset's inherited
@@ -390,9 +391,18 @@ export function applyProcessProfileToProjectSettings(
   // Guarded here too, not just in the bake. This is the path a slice takes when its process preset
   // RESOLVES, i.e. the ordinary one, so without it a save dropped an engine-hostile override while
   // the slice of the same session state still wrote it, and the two files disagreed.
-  for (const [key, value] of Object.entries(dropEngineHostileOverrides(overrides))) {
+  const hostileDropped = dropEngineHostileOverrides(overrides)
+  for (const [key, value] of Object.entries(hostileDropped)) {
     next[key] = cloneValue(value)
   }
+  const filamentCount = filamentSlotCount(next)
+  const overrideKeys = Object.keys(hostileDropped)
+  next.different_settings_to_system = withChangedFromSystemSlot(
+    next.different_settings_to_system,
+    0,
+    overrideKeys,
+    filamentCount
+  )
   return next
 }
 
@@ -474,11 +484,13 @@ export function applyMachineRetargetToProjectSettings(
   projectSettings: ProfileRecord,
   plan: MachineRetargetPlan
 ): ProfileRecord {
-  let next = retargetProjectSettingsToMachine(projectSettings, plan.machineConfig, {
-    printerSettingsId: plan.printerSettingsId,
-    printerModel: plan.printerModel,
-    printerPresetInherits: plan.printerPresetInherits
-  })
+  let next = plan.machineConfig && Object.keys(plan.machineConfig).length > 0
+    ? retargetProjectSettingsToMachine(projectSettings, plan.machineConfig, {
+        printerSettingsId: plan.printerSettingsId,
+        printerModel: plan.printerModel,
+        printerPresetInherits: plan.printerPresetInherits
+      })
+    : { ...projectSettings }
   if (plan.processConfig) {
     next = applyProcessProfileToProjectSettings(next, plan.processConfig, plan.processSettingOverrides ?? {})
   }

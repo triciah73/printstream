@@ -621,6 +621,11 @@ export const sceneEditFilamentSchema = z.object({
   color: z.string().trim().min(1),
   type: z.string().trim().min(1).nullable().optional(),
   /**
+   * The filament preset vendor to write to `filament_vendor` (e.g. "Polymaker", "Bambu Lab").
+   * Authoritative preset vendor metadata, preventing stale vendor carryover on material change.
+   */
+  vendor: z.string().trim().min(1).nullable().optional(),
+  /**
    * The filament preset name to write to `filament_settings_id` (e.g.
    * "Bambu PETG HF @BBL H2D 0.4 nozzle"). Carries the user's material choice into the saved
    * 3MF so a profile change (e.g. PLA -> PETG) persists, without it the saved file keeps the
