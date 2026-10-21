@@ -59,6 +59,18 @@ type LibraryFileVersionRow = {
 }
 
 
+function parsePreferredPrinterId(sliceSettingsJson: string | null | undefined): string | null {
+  if (!sliceSettingsJson) return null
+  try {
+    const parsed = JSON.parse(sliceSettingsJson) as unknown
+    if (typeof parsed === 'object' && parsed !== null && 'preferredPrinterId' in parsed) {
+      const val = (parsed as { preferredPrinterId: unknown }).preferredPrinterId
+      if (typeof val === 'string' && val.trim().length > 0) return val.trim()
+    }
+  } catch {}
+  return null
+}
+
 export async function toDto(row: {
   id: string
   name: string
@@ -76,6 +88,7 @@ export async function toDto(row: {
   derivedChipsVersion?: number | null
   printCount?: number | null
   lastPrintedAt?: Date | null
+  sliceSettingsJson?: string | null
 }, options: {
   cacheOnly?: boolean
   favorite?: boolean
@@ -168,7 +181,8 @@ export async function toDto(row: {
     restoredFromVersionNumber: row.restoredFromVersionNumber ?? null,
     favorite: options.favorite ?? false,
     printCount: row.printCount ?? 0,
-    lastPrintedAt: row.lastPrintedAt ? row.lastPrintedAt.toISOString() : null
+    lastPrintedAt: row.lastPrintedAt ? row.lastPrintedAt.toISOString() : null,
+    preferredPrinterId: parsePreferredPrinterId(row.sliceSettingsJson)
   }
 }
 

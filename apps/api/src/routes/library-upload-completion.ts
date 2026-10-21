@@ -44,6 +44,8 @@ type DemoLibraryMutationGuard = (request: Request, row: { hidden: boolean }) => 
 export const chunkUploadCompleteSchema = z.object({
   targetFileId: z.string().trim().min(1).optional(),
   snapshot: z.boolean().optional(),
+  /** Selected physical printer for this library file. */
+  preferredPrinterId: z.string().trim().min(1).nullable().optional(),
   /** Freeze the browser-authored project to the exact target that will later queue it. */
   preparedSlicing: z.object({
     contractVersion: z.literal(1),
@@ -76,6 +78,7 @@ export async function createLibraryFileFromUpload(input: {
   hidden: boolean
   /** Version this row rather than matching one by name (see `chunkUploadCompleteSchema`). */
   targetFileId?: string | null
+  preferredPrinterId?: string | null
   onBridgeProgress?: (transferredBytes: number) => Promise<void> | void
   onBridgeComplete?: () => Promise<void> | void
   completionReceiptId?: string | null
@@ -90,6 +93,7 @@ export async function createLibraryFileFromUpload(input: {
     bridgeId: input.bridgeId,
     hidden: input.hidden,
     targetFileId: input.targetFileId ?? null,
+    preferredPrinterId: input.preferredPrinterId,
     request: input.request,
     auditAction: 'upload',
     missingBridgeMessage: 'Select a bridge before uploading to the library',
@@ -236,6 +240,7 @@ export async function completeLibraryUpload(input: {
       bridgeId: session.bridgeId,
       hidden: session.hidden,
       targetFileId,
+      preferredPrinterId: payload.preferredPrinterId,
       onBridgeProgress: reportBridgeProgress,
       onBridgeComplete: async () => {
         session.phase = 'finalizing'

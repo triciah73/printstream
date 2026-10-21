@@ -40,6 +40,32 @@ test('a Polymaker PETG rule matches PolyLite from AMS, external spool and vendor
   }
   assert.equal(resolveProfileMaterialBrand({ ...preset, filamentVendor: undefined }), 'Polymaker')
   assert.equal(buildSliceMaterialOptions([preset], [])[0]?.materialSubtype, 'PolyLite PETG')
+
+  const polySonicPreset: SlicingPresetSummary = {
+    id: 'polysonic', source: 'custom', kind: 'filament',
+    name: 'Polymaker PLA Polysonic PLA Pro @Bambu Lab P1S 0.4 nozzle',
+    filamentVendor: 'Polymaker', filamentType: 'PLA'
+  }
+  const sliceOptions = buildSliceMaterialOptions([polySonicPreset], [])
+  assert.equal(sliceOptions[0]?.materialSubtype, 'Polysonic PLA Pro')
+  assert.equal(sliceOptions[0]?.brand, 'Polymaker')
+  assert.equal(sliceOptions[0]?.materialType, 'PLA')
+
+  const polySonicRule = {
+    kind: 'flowRatio', value: 0.931, printerModel: 'P1S', nozzleDiameter: '0.4',
+    printerTarget: { scope: 'models' as const, models: ['P1S'] },
+    scope: 'identity' as const, spoolId: null, brand: 'Polymaker', filamentType: 'PLA',
+    materialSubtype: 'PolySonic PLA Pro', colorName: null
+  }
+  const sliceIdentity = {
+    spoolId: sliceOptions[0]?.spoolId ?? null,
+    brand: sliceOptions[0]!.brand,
+    filamentType: sliceOptions[0]!.materialType,
+    materialSubtype: sliceOptions[0]?.materialSubtype ?? null,
+    colorName: sliceOptions[0]?.colorName ?? null
+  }
+  assert.equal(resolveTargetedCalibrationValue([polySonicRule], sliceIdentity, { printerModel: 'P1S', nozzleDiameter: '0.4' })?.value, 0.931)
+
   // A selected slicing preset cannot overwrite the physical spool's declared manufacturer.
   const tracked = buildLoadedPrinterMaterialOptions(source, [preset], null, 'H2D', {
     printerId: 'home', resolveSpool: () => ({ spoolId: 'custom', brand: 'Custom brand' })

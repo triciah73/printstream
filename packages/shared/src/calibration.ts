@@ -344,6 +344,23 @@ export function resolveTargetedCalibrationValue<T extends CalibrationValueCandid
 
 const CALIBRATION_IDENTITY_FIELDS = ['brand', 'filamentType', 'materialSubtype', 'colorName'] as const
 
+export function normalizeCalibrationIdentityField(
+  field: typeof CALIBRATION_IDENTITY_FIELDS[number],
+  value: string | null | undefined,
+  polymerType?: string | null
+): string | null {
+  if (value == null) return null
+  let normalized = value.trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ')
+  if (!normalized) return null
+  if (field === 'materialSubtype' && polymerType) {
+    const poly = polymerType.trim().toLowerCase()
+    if (poly && normalized.startsWith(`${poly} `)) {
+      normalized = normalized.slice(poly.length).trim()
+    }
+  }
+  return normalized || null
+}
+
 /**
  * Pick the saved calibration value that applies to a filament. A spool-scoped value wins;
  * otherwise the identity result constraining the most fields wins. Callers must first narrow
@@ -364,9 +381,13 @@ export function resolveBestCalibrationValue<T extends CalibrationValueCandidate>
   let bestSpecificity = -1
   for (const candidate of candidates) {
     if (candidate.scope !== 'identity') continue
-    const matches = CALIBRATION_IDENTITY_FIELDS.every(
-      (field) => candidate[field] == null || candidate[field] === filament[field]
-    )
+    const matches = CALIBRATION_IDENTITY_FIELDS.every((field) => {
+      if (candidate[field] == null) return true
+      if (filament[field] == null) return false
+      const cVal = normalizeCalibrationIdentityField(field, candidate[field], candidate.filamentType ?? filament.filamentType)
+      const fVal = normalizeCalibrationIdentityField(field, filament[field], filament.filamentType ?? candidate.filamentType)
+      return cVal === fVal
+    })
     if (!matches) continue
 
     const specificity = CALIBRATION_IDENTITY_FIELDS.reduce(

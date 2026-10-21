@@ -1417,7 +1417,9 @@ export const libraryFileSchema = z.object({
   /** Times this file has been printed (drives the "most printed" sort). */
   printCount: z.number().int().nonnegative().default(0),
   /** ISO timestamp of the most recent print, or null if never printed. */
-  lastPrintedAt: z.string().nullable().default(null)
+  lastPrintedAt: z.string().nullable().default(null),
+  /** The physical printer previously selected for this file (server-persisted). */
+  preferredPrinterId: z.string().trim().min(1).nullable().optional()
 })
 export type LibraryFile = z.infer<typeof libraryFileSchema>
 

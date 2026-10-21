@@ -126,6 +126,18 @@ export function useProcessProfileSelection(input: ProcessProfileSelectionInput):
   const machineKey = JSON.stringify([selectedPrinterModel, selectedNozzleDiameters, plateType, selectedMachineProfile?.id])
   const selectionMachineRef = useRef<string | null>(null)
   const selectionCatalogueRef = useRef(catalogueKey)
+  const carryOverridesSeededRef = useRef(false)
+
+  // Rehydrate saved process overrides on initial project load when carryOverridesReady
+  // for non-project presets (project presets embody the deltas directly).
+  useEffect(() => {
+    if (carryOverridesSeededRef.current) return
+    if (!processProfileId || isProjectSlicingPresetId(processProfileId)) return
+    if (carryOverridesReady && carryOverridesOnRepick && Object.keys(carryOverridesOnRepick).length > 0) {
+      carryOverridesSeededRef.current = true
+      setProcessSettingOverrides((prev) => ({ ...carryOverridesOnRepick, ...prev }))
+    }
+  }, [processProfileId, carryOverridesReady, carryOverridesOnRepick])
 
   useEffect(() => {
     // Never re-pick against a half-built list: see `projectPresetsReady`.

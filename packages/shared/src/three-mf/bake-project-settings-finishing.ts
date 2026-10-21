@@ -97,14 +97,22 @@ export function applyGlobalProcessOverrides(
   // resulting throw abandons every key it had not yet applied (`settings-value-guard.ts` has the
   // full trace). Dropping loses nothing: an empty value says only that the box is empty, and
   // omitting the override leaves the setting at whatever it already was.
-  const hostileDropped = dropEngineHostileOverrides(overrides)
-  for (const [key, value] of Object.entries(hostileDropped)) record[key] = value
-
   const previouslyRecorded = extractProcessOverriddenKeys(record.different_settings_to_system)
+  const hostileDropped = dropEngineHostileOverrides(overrides)
   const clearedSet = new Set(clearedKeys ?? [])
   for (const [key, value] of Object.entries(overrides)) {
     if (value === '' || (Array.isArray(value) && value.length === 0)) {
       clearedSet.add(key)
+    }
+  }
+
+  for (const key of clearedSet) {
+    delete record[key]
+  }
+
+  for (const [key, value] of Object.entries(hostileDropped)) {
+    if (!clearedSet.has(key)) {
+      record[key] = value
     }
   }
 

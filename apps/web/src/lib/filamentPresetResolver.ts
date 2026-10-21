@@ -36,7 +36,7 @@ import {
   type SlicingPresetProvenance,
   type SlicingPresetSummary
 } from '@printstream/shared'
-import { formatSlicingPresetBrandedName, pickMachineDefaultFilamentProfile, slicingPresetAlias } from './slicingPresetSelection'
+import { formatSlicingPresetBrandedName, formatSlicingPresetDisplayName, pickMachineDefaultFilamentProfile, slicingPresetAlias } from './slicingPresetSelection'
 import {
   declaresIncompatiblePrinterModel,
   matchesCompatiblePrinters,
@@ -89,6 +89,10 @@ export interface FilamentPresetQuery {
   trayInfoIdx: string | null
   /** The tray's reported filament type, in BambuStudio's DERIVED spelling (`PLA-S`). */
   trayFilamentType: string | null
+  /** The filament vendor/brand from tracked spool or user identity. */
+  brand?: string | null
+  /** The filament subtype/model (e.g. PolySonic PLA Pro). */
+  materialSubtype?: string | null
   /** A spool's user-pinned preset name, which wins outright when it resolves. */
   pinnedPresetName?: string | null
   /** The selected machine preset, used only to RANK equally-identified presets. */
@@ -354,6 +358,30 @@ function scoreIdentity(profile: SlicingPresetSummary, query: FilamentPresetQuery
     return 'filamentId'
   }
 
+  // Brand and material subtype from the tracked spool or material identity.
+  const candidateNames: string[] = []
+  if (query.brand && query.materialSubtype) {
+    candidateNames.push(normalizePresetText(`${query.brand} ${query.materialSubtype}`))
+    if (query.trayFilamentType) {
+      candidateNames.push(normalizePresetText(`${query.brand} ${query.trayFilamentType} ${query.materialSubtype}`))
+    }
+  }
+  if (query.materialSubtype) {
+    candidateNames.push(normalizePresetText(query.materialSubtype))
+    if (query.trayFilamentType) {
+      candidateNames.push(normalizePresetText(`${query.trayFilamentType} ${query.materialSubtype}`))
+    }
+  }
+  for (const candidate of candidateNames) {
+    if (!candidate) continue
+    if (normalizePresetText(profile.name) === candidate
+      || normalizePresetText(slicingPresetAlias(profile)) === candidate
+      || normalizePresetText(formatSlicingPresetDisplayName(profile)) === candidate
+      || normalizePresetText(formatSlicingPresetBrandedName(profile)) === candidate) {
+      return 'presetName'
+    }
+  }
+
   const trayName = normalizePresetText(query.trayName)
   // The preset's own name, OR its ALIAS. A 3MF's `filament_settings_id` is the alias BambuStudio
   // displays ("Bambu PETG HF"), while the installed preset carries its machine suffix ("Bambu PETG
@@ -373,7 +401,11 @@ function scoreIdentity(profile: SlicingPresetSummary, query: FilamentPresetQuery
   if (trayName && (normalizePresetText(profile.name) === trayName
     || normalizePresetText(slicingPresetAlias(profile)) === trayName
     || normalizePresetText(formatSlicingPresetBrandedName(profile)) === trayName)) {
-    return 'presetName'
+    const profileVendor = normalizePresetText(profile.filamentVendor)
+    const queryBrand = normalizePresetText(query.brand)
+    if (!queryBrand || profileVendor === queryBrand) {
+      return 'presetName'
+    }
   }
 
   // The derived types agree exactly. Ranked above a family match because the family
@@ -407,7 +439,12 @@ function scoreIdentity(profile: SlicingPresetSummary, query: FilamentPresetQuery
 function findPresetByName(profiles: SlicingPresetSummary[], name: string | null | undefined): SlicingPresetSummary | null {
   const normalized = normalizePresetText(name)
   if (!normalized) return null
-  return profiles.find((profile) => normalizePresetText(profile.name) === normalized) ?? null
+  return profiles.find((profile) => {
+    return normalizePresetText(profile.name) === normalized
+      || normalizePresetText(slicingPresetAlias(profile)) === normalized
+      || normalizePresetText(formatSlicingPresetDisplayName(profile)) === normalized
+      || normalizePresetText(formatSlicingPresetBrandedName(profile)) === normalized
+  }) ?? null
 }
 
 /**

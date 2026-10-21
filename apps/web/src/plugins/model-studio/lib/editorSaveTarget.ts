@@ -210,6 +210,7 @@ export function createApiSaveTarget(options: ApiSaveTargetOptions): EditorSaveTa
         onCommitStart: lifecycle.onCommitStart,
         onReconciliationStart: lifecycle.onReconciliationStart,
         onReconciliationRequired: lifecycle.onReconciliationRequired,
+        preferredPrinterId: payload.preferredPrinterId,
         // A new VERSION addresses the row by id, never by name: the project may have been renamed
         // or moved since this session opened it, and a name match would then quietly write a second
         // file instead of a version. A saveAs is a new file and names its destination instead.

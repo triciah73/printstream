@@ -637,3 +637,79 @@ test('the display name cannot identify a preset: the raw filament_settings_id ca
   // The catalogue order the API serves, customs first, is what decided it before.
   assert.equal(profiles[0]!.source, 'custom')
 })
+
+test('identifies manufacturer preset when brand and materialSubtype match available preset, even if trayName is Generic PLA', () => {
+  const genericPla = filamentPreset({
+    id: 'builtin:filament:generic-pla',
+    name: 'Generic PLA @BBL H2D',
+    filamentType: 'PLA',
+    filamentVendor: 'Generic',
+    compatiblePrinters: ['Bambu Lab H2D 0.4 nozzle']
+  })
+  const polymakerPolySonic = filamentPreset({
+    id: 'builtin:filament:polymaker-polysonic-pla-pro',
+    name: 'Polymaker PLA Polysonic PLA Pro @Bambu Lab P1S 0.4 nozzle',
+    filamentType: 'PLA',
+    filamentVendor: 'Polymaker',
+    compatiblePrinters: ['Bambu Lab H2D 0.4 nozzle', 'Bambu Lab P1S 0.4 nozzle']
+  })
+  const profiles = [genericPla, polymakerPolySonic]
+
+  const resolution = resolveFilamentPreset(profiles, {
+    ...baseQuery,
+    trayName: 'Generic PLA', // Reported by AMS for unchipped third-party spool
+    trayFilamentType: 'PLA',
+    brand: 'Polymaker',
+    materialSubtype: 'PolySonic PLA Pro'
+  })
+
+  assert.equal(resolution.status, 'resolved')
+  assert.equal(resolution.profileId, 'builtin:filament:polymaker-polysonic-pla-pro')
+  assert.equal(resolution.matchedBy, 'presetName')
+})
+
+test('resolves pinned preset name when pinned name is short display name without machine suffix', () => {
+  const polymakerPolySonic = filamentPreset({
+    id: 'builtin:filament:polymaker-polysonic-pla-pro',
+    name: 'Polymaker PLA Polysonic PLA Pro @Bambu Lab P1S 0.4 nozzle',
+    filamentType: 'PLA',
+    filamentVendor: 'Polymaker',
+    compatiblePrinters: ['Bambu Lab P1S 0.4 nozzle']
+  })
+  const profiles = [polymakerPolySonic]
+
+  const resolution = resolveFilamentPreset(profiles, {
+    ...baseQuery,
+    trayName: 'Generic PLA',
+    trayFilamentType: 'PLA',
+    pinnedPresetName: 'PLA Polysonic PLA Pro'
+  })
+
+  assert.equal(resolution.status, 'resolved')
+  assert.equal(resolution.profileId, 'builtin:filament:polymaker-polysonic-pla-pro')
+  assert.equal(resolution.matchedBy, 'pinnedPreset')
+})
+
+test('falls back to Generic PLA as filamentType fallback when manufacturer preset is unavailable', () => {
+  const genericPla = filamentPreset({
+    id: 'builtin:filament:generic-pla',
+    name: 'Generic PLA @BBL H2D',
+    filamentType: 'PLA',
+    filamentVendor: 'Generic',
+    compatiblePrinters: ['Bambu Lab H2D 0.4 nozzle']
+  })
+  const profiles = [genericPla]
+
+  const resolution = resolveFilamentPreset(profiles, {
+    ...baseQuery,
+    trayName: 'Generic PLA',
+    trayFilamentType: 'PLA',
+    brand: 'Polymaker',
+    materialSubtype: 'PolySonic PLA Pro'
+  })
+
+  assert.equal(resolution.status, 'resolved')
+  assert.equal(resolution.profileId, 'builtin:filament:generic-pla')
+  assert.equal(resolution.matchedBy, 'filamentType', 'does not claim presetName when falling back')
+})
+

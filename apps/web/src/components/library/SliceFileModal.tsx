@@ -36,6 +36,7 @@ import type {
   LibraryFile,
   LibraryFolder,
   FilamentSpoolList,
+  GeneralSettings,
   Printer,
   SceneEdit,
   SceneEditPlateFilamentChanges,
@@ -370,6 +371,12 @@ export function SliceFileModal({
     ),
     [installedFilamentProfiles, projectFilamentProfiles, unchangedProjectFilamentPresetIds]
   )
+  const generalSettingsQuery = useQuery({
+    queryKey: ['general-settings'],
+    queryFn: ({ signal }) => apiFetch<GeneralSettings>('/api/settings', { signal }),
+    staleTime: 60_000
+  })
+
   // The whole printer/machine/nozzle/plate target lives in the shared core, as a DERIVATION over
   // the user's picks (never `printers[0]`, which was a guess that stuck; issue #66). This host only
   // supplies the real-printer context and the two readiness flags: every reconciliation effect that
@@ -381,6 +388,7 @@ export function SliceFileModal({
     processProfiles,
     printers,
     lockedPreferredPrinter,
+    workspacePreferredPrinterId: generalSettingsQuery.data?.defaultPrinterId ?? null,
     // Settled, NOT "data arrived": a project whose index fails to load must still reach a usable
     // target rather than waiting on a request that will never succeed.
     projectResolved: platesQuery.isSuccess || platesQuery.isError,
@@ -624,8 +632,8 @@ export function SliceFileModal({
         filament: selectedOption
           ? {
               spoolId: selectedOption.spoolId ?? null,
-              brand: selectedOption.brand.trim() || null,
-              filamentType: selectedOption.materialType.trim() || null,
+              brand: selectedOption.brand?.trim() || null,
+              filamentType: selectedOption.materialType?.trim() || null,
               materialSubtype: selectedOption.materialSubtype ?? null,
               colorName: selectedOption.colorName ?? null
             }
@@ -980,7 +988,7 @@ export function SliceFileModal({
         // Whether the user PICKED this preset or the cascade derived it. The server cannot tell
         // from the id alone, and rewriting a project's machine on a derived id threw away
         // hand-tuned printers on ordinary saves.
-        printerProfileChosen: targetOrigins.printerProfileId === 'user',
+        printerProfileChosen: targetOrigins.printerProfileId === 'user' || targetOrigins.printerProfileId === 'printer' || targetMode === 'realPrinter',
         printerModel: selectedPrinterModel,
         plateType,
         nozzleDiameters: selectedNozzleDiameters,

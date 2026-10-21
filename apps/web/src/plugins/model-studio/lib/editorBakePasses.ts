@@ -188,13 +188,14 @@ async function sameModelPresetPlan(
   const processConfig = await resolveChangedProcessConfig(projectSettings, retarget, slicerTargetId, options, resolved.name)
 
   if (machineUnchanged) {
-    if (!processConfig) return null
+    const hasProcessOverrides = Boolean(retarget.processSettingOverrides && Object.keys(retarget.processSettingOverrides).length > 0)
+    if (!processConfig && !hasProcessOverrides) return null
     return {
       machineConfig: {},
       printerSettingsId: typeof projectSettings.printer_settings_id === 'string' ? projectSettings.printer_settings_id : resolved.name,
       printerModel: firstProfileString(resolved.config.printer_model) ?? retarget.printerModel ?? '',
       processConfig,
-      ...(processConfig ? { processSettingOverrides: retarget.processSettingOverrides ?? {} } : {}),
+      processSettingOverrides: retarget.processSettingOverrides ?? {},
       filamentRebinds: null
     }
   }

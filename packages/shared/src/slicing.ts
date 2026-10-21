@@ -1651,7 +1651,12 @@ const arrangedThreeMfBakeSchema = z.object({
    * project's embedded model, so the saved project opens/slices for the new printer instead
    * of silently keeping the source machine. Omitted ⇒ save the arrangement as-authored.
    */
-  retarget: slicingManualProfileTargetSchema.optional()
+  retarget: slicingManualProfileTargetSchema.optional(),
+  /**
+   * The physical printer selected for this file. Persisted on the server per-file,
+   * without embedding physical printer UUIDs into standard 3MF settings.
+   */
+  preferredPrinterId: z.string().trim().min(1).nullable().optional()
 })
 
 /**

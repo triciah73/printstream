@@ -54,7 +54,8 @@ export interface MachineTargetParams {
   projectResolved: boolean
   /** The profile catalogue for the current engine target settled. */
   catalogueResolved: boolean
-
+  /** Workspace default printer fallback when no file-level printer is set. */
+  workspacePreferredPrinterId?: string | null
 }
 
 export interface MachineTarget {
@@ -102,7 +103,8 @@ export interface MachineTarget {
 export function useMachineTarget(params: MachineTargetParams): MachineTarget {
   const {
     file, bakedIndex, machineProfiles, processProfiles,
-    printers, lockedPreferredPrinter = null, projectResolved, catalogueResolved
+    printers, lockedPreferredPrinter = null, projectResolved, catalogueResolved,
+    workspacePreferredPrinterId = null
   } = params
 
   const [intent, setIntent] = useState<MachineTargetIntent>(EMPTY_MACHINE_TARGET_INTENT)
@@ -115,9 +117,10 @@ export function useMachineTarget(params: MachineTargetParams): MachineTarget {
   const resolution = useMemo(
     () => resolveMachineTarget({
       file, bakedIndex, machineProfiles, processProfiles,
-      printers, lockedPreferredPrinter, projectResolved, catalogueResolved
+      printers, lockedPreferredPrinter, projectResolved, catalogueResolved,
+      workspacePreferredPrinterId
     }, intent),
-    [file, bakedIndex, machineProfiles, processProfiles, printers, lockedPreferredPrinter, projectResolved, catalogueResolved, intent]
+    [file, bakedIndex, machineProfiles, processProfiles, printers, lockedPreferredPrinter, projectResolved, catalogueResolved, workspacePreferredPrinterId, intent]
   )
 
   // The gesture wrappers accept `SetStateAction` so callers (and the editor's undo wrappers) keep

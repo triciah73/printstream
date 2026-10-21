@@ -75,6 +75,7 @@ export const generalSettingsSchema = z.object({
   slicerDeveloperMode: z.boolean().default(false),
   landingPage: appLandingPageSettingSchema.default(DEFAULT_APP_LANDING_PAGE),
   printersDefaultViewId: z.string().min(1).nullable().default(null),
+  defaultPrinterId: z.string().min(1).nullable().default(null),
   navTabOrder: navTabOrderSchema,
   quickStartDismissed: z.boolean().default(false),
   supportAccessEnabled: z.boolean().default(true),
@@ -91,6 +92,7 @@ export const updateGeneralSettingsSchema = z.object({
   slicerDeveloperMode: z.boolean().optional(),
   landingPage: appLandingPageSettingSchema.optional(),
   printersDefaultViewId: z.string().min(1).nullable().optional(),
+  defaultPrinterId: z.string().min(1).nullable().optional(),
   navTabOrder: z.array(z.string()).optional(),
   quickStartDismissed: z.boolean().optional(),
   supportAccessEnabled: z.boolean().optional(),
@@ -98,7 +100,7 @@ export const updateGeneralSettingsSchema = z.object({
   editorShowBedModel: z.boolean().optional(),
   editorSidebarSide: editorSidebarSideSchema.optional()
 }).refine(
-  (value) => value.appTheme !== undefined || value.unconstrainedWidth !== undefined || value.slicerDeveloperMode !== undefined || value.landingPage !== undefined || value.printersDefaultViewId !== undefined || value.navTabOrder !== undefined || value.quickStartDismissed !== undefined || value.supportAccessEnabled !== undefined || value.supportAccessPermissions !== undefined || value.editorShowBedModel !== undefined || value.editorSidebarSide !== undefined,
+  (value) => value.appTheme !== undefined || value.unconstrainedWidth !== undefined || value.slicerDeveloperMode !== undefined || value.landingPage !== undefined || value.printersDefaultViewId !== undefined || value.defaultPrinterId !== undefined || value.navTabOrder !== undefined || value.quickStartDismissed !== undefined || value.supportAccessEnabled !== undefined || value.supportAccessPermissions !== undefined || value.editorShowBedModel !== undefined || value.editorSidebarSide !== undefined,
   'At least one general setting must be provided.'
 )
 

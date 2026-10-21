@@ -548,7 +548,10 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
     if (perObjectMode) {
       return collectBulkOverridesResult({ config, explicitKeys, mixedKeys, initialSetKeys })
     }
-    return { overrides: diffProcessConfig(sliceBase, config), clearedKeys: [] }
+    const overrides = diffProcessConfig(baseConfig ?? sliceBase, config)
+    const candidateCleared = new Set([...Object.keys(initialOverrides ?? {}), ...bakedKeys])
+    const clearedKeys = [...candidateCleared].filter((key) => !(key in overrides))
+    return { overrides, clearedKeys }
   }
 
   const handleApply = () => {

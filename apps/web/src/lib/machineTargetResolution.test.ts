@@ -351,3 +351,56 @@ test('an exact-model filter that would empty the picker falls back rather than s
   assert.deepEqual(result.selectableMachineProfiles.map((profile) => profile.name), ['Bambu Lab H2D Pro 0.4 nozzle'])
   assert.equal(result.printerProfileId, H2D_PRO.id)
 })
+
+test('physical printer selection resolves file.preferredPrinterId over workspace fallback', () => {
+  const filePrinter = printer({ id: 'printer-file-1', name: 'File Printer', model: 'H2D', currentNozzleDiameters: [{ diameter: '0.4' }] as Printer['currentNozzleDiameters'] })
+  const wsPrinter = printer({ id: 'printer-ws-default', name: 'Workspace Default', model: 'A1', currentNozzleDiameters: [{ diameter: '0.4' }] as Printer['currentNozzleDiameters'] })
+  const fileWithPreferred = libraryFile({ preferredPrinterId: filePrinter.id })
+
+  const result = resolveWith({
+    file: fileWithPreferred,
+    workspacePreferredPrinterId: wsPrinter.id,
+    printers: [filePrinter, wsPrinter],
+    machineProfiles: [H2D_04, A1_04],
+    ...settled()
+  })
+
+  assert.equal(result.targetMode, 'realPrinter')
+  assert.equal(result.selectedPrinter?.id, filePrinter.id)
+})
+
+test('physical printer selection falls back to workspacePreferredPrinterId when file has none', () => {
+  const filePrinter = printer({ id: 'printer-file-1', name: 'File Printer', model: 'H2D', currentNozzleDiameters: [{ diameter: '0.4' }] as Printer['currentNozzleDiameters'] })
+  const wsPrinter = printer({ id: 'printer-ws-default', name: 'Workspace Default', model: 'A1', currentNozzleDiameters: [{ diameter: '0.4' }] as Printer['currentNozzleDiameters'] })
+  const fileWithoutPreferred = libraryFile({ preferredPrinterId: null })
+
+  const result = resolveWith({
+    file: fileWithoutPreferred,
+    workspacePreferredPrinterId: wsPrinter.id,
+    printers: [filePrinter, wsPrinter],
+    machineProfiles: [H2D_04, A1_04],
+    ...settled()
+  })
+
+  assert.equal(result.targetMode, 'realPrinter')
+  assert.equal(result.selectedPrinter?.id, wsPrinter.id)
+})
+
+test('explicit user printer intent overrides file.preferredPrinterId and workspace fallback', () => {
+  const filePrinter = printer({ id: 'printer-file-1', name: 'File Printer', model: 'H2D', currentNozzleDiameters: [{ diameter: '0.4' }] as Printer['currentNozzleDiameters'] })
+  const wsPrinter = printer({ id: 'printer-ws-default', name: 'Workspace Default', model: 'A1', currentNozzleDiameters: [{ diameter: '0.4' }] as Printer['currentNozzleDiameters'] })
+  const explicitPrinter = printer({ id: 'printer-explicit', name: 'Explicit', model: 'H2D', currentNozzleDiameters: [{ diameter: '0.4' }] as Printer['currentNozzleDiameters'] })
+  const fileWithPreferred = libraryFile({ preferredPrinterId: filePrinter.id })
+
+  const result = resolveWith({
+    file: fileWithPreferred,
+    workspacePreferredPrinterId: wsPrinter.id,
+    printers: [filePrinter, wsPrinter, explicitPrinter],
+    machineProfiles: [H2D_04, A1_04],
+    ...settled()
+  }, { printerId: explicitPrinter.id })
+
+  assert.equal(result.targetMode, 'realPrinter')
+  assert.equal(result.selectedPrinter?.id, explicitPrinter.id)
+})
+

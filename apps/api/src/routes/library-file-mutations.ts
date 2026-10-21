@@ -104,10 +104,11 @@ export function registerLibraryFileMutationRoutes(
     .object({
       bridgeId: z.string().trim().min(1).nullable().optional(),
       name: z.string().trim().min(1).max(255).optional(),
-      folderId: z.string().nullable().optional()
+      folderId: z.string().nullable().optional(),
+      preferredPrinterId: z.string().trim().min(1).nullable().optional()
     })
-    .refine((data) => data.name !== undefined || data.folderId !== undefined || data.bridgeId !== undefined, {
-      message: 'Provide name, folderId, or bridgeId'
+    .refine((data) => data.name !== undefined || data.folderId !== undefined || data.bridgeId !== undefined || data.preferredPrinterId !== undefined, {
+      message: 'Provide name, folderId, bridgeId, or preferredPrinterId'
     })
 
   /** Rename and/or move a library file between folders. */
@@ -119,7 +120,7 @@ export function registerLibraryFileMutationRoutes(
     if (!row?.ownerBridgeId) throw notFound('File not found')
     assertDemoMutationAllowed(request, row)
 
-    const data: { name?: string; folderId?: string | null; ownerBridgeId?: string | null } = {}
+    const data: { name?: string; folderId?: string | null; ownerBridgeId?: string | null; sliceSettingsJson?: string | null } = {}
     if (parsed.data.name !== undefined) data.name = parsed.data.name
     if (parsed.data.folderId !== undefined) {
       if (parsed.data.folderId) {
@@ -137,6 +138,16 @@ export function registerLibraryFileMutationRoutes(
       const targetBridgeId = parsed.data.bridgeId ?? null
       if (!targetBridgeId) throw badRequest('Select a bridge before moving a library file')
       data.ownerBridgeId = targetBridgeId
+    }
+    if (parsed.data.preferredPrinterId !== undefined) {
+      let existingObj: Record<string, unknown> = {}
+      try {
+        if (row.sliceSettingsJson) existingObj = JSON.parse(row.sliceSettingsJson) as Record<string, unknown>
+      } catch {}
+      const nextPrinterId = parsed.data.preferredPrinterId
+      data.sliceSettingsJson = nextPrinterId
+        ? JSON.stringify({ ...existingObj, preferredPrinterId: nextPrinterId })
+        : null
     }
 
     const updated = await prisma.libraryFile.update({ where: { id: row.id }, data })

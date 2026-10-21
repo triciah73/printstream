@@ -30,6 +30,40 @@ test('saved calibration resolution prefers a spool and then the most specific id
   )
 })
 
+test('saved calibration resolution matches case-insensitively and handles leading polymer in material subtype', () => {
+  const candidate = {
+    scope: 'identity' as const,
+    value: 0.931,
+    spoolId: null,
+    brand: 'Polymaker',
+    filamentType: 'PLA',
+    materialSubtype: 'PolySonic PLA Pro',
+    colorName: null
+  }
+  // Case mismatch on brand and subtype
+  assert.equal(
+    resolveBestCalibrationValue([candidate], {
+      spoolId: null,
+      brand: 'polymaker',
+      filamentType: 'pla',
+      materialSubtype: 'polysonic pla pro',
+      colorName: null
+    })?.value,
+    0.931
+  )
+  // Subtype carrying leading polymer name ('PLA Polysonic PLA Pro')
+  assert.equal(
+    resolveBestCalibrationValue([candidate], {
+      spoolId: null,
+      brand: 'Polymaker',
+      filamentType: 'PLA',
+      materialSubtype: 'PLA Polysonic PLA Pro',
+      colorName: null
+    })?.value,
+    0.931
+  )
+})
+
 test('PETG and PETG-CF calibrations remain separate material types', () => {
   const filament = { ...calibratedFilament, filamentType: 'PETG-CF', materialSubtype: 'PETG-CF' }
   const plainPetg = {

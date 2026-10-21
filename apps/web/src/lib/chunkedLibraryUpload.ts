@@ -244,6 +244,7 @@ export interface ChunkedLibraryUploadOptions {
     configurationBaseVersionId?: string | null
     target: import('@printstream/shared').SlicingTarget
   }
+  preferredPrinterId?: string | null
   onProgress?: (progress: ChunkedLibraryUploadProgress) => void
   /**
    * Called immediately before upload completion begins.
@@ -353,7 +354,8 @@ export async function uploadLibraryFileInChunks(
       const completionBody = {
         ...(options.targetFileId ? { targetFileId: options.targetFileId } : {}),
         ...(options.snapshot ? { snapshot: true } : {}),
-        ...(options.preparedSlicing ? { preparedSlicing: options.preparedSlicing } : {})
+        ...(options.preparedSlicing ? { preparedSlicing: options.preparedSlicing } : {}),
+        ...(options.preferredPrinterId !== undefined ? { preferredPrinterId: options.preferredPrinterId } : {})
       }
       const runCompletion = () => {
         // The rate-limit wait above is still cancellable. Lock only at the exact boundary where

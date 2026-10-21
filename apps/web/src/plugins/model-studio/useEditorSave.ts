@@ -450,8 +450,7 @@ export function useEditorSave({
   // persist into the saved 3MF's project_settings.config (not just a one-off slice). Empty ⇒ omit,
   // leaving the base project settings untouched.
   const collectProcessSettingOverrides = useCallback((): Record<string, string | string[]> | undefined => {
-    const overrides = sliceConfigRef.current?.processSettingOverrides
-    return overrides && Object.keys(overrides).length > 0 ? overrides : undefined
+    return sliceConfigRef.current?.processSettingOverrides
   }, [sliceConfigRef])
 
   /**
@@ -591,6 +590,7 @@ export function useEditorSave({
             ...baseBakeFields,
             mode: 'newVersion', ignoreBaseContent: editorBorn,
             sceneEdit,
+            preferredPrinterId: sliceConfigRef.current?.selectedPrinter?.id ?? sliceConfigRef.current?.file.preferredPrinterId ?? null,
             objectProcessOverrides: collectObjectProcessOverrides(),
             processSettingOverrides: collectProcessSettingOverrides(),
             machineSettingOverrides: collectMachineSettingOverrides(),
@@ -645,6 +645,7 @@ export function useEditorSave({
             mode: 'saveAs', name, folderId: destinationFolderId, bridgeId: saveAsBridgeId,
             ignoreBaseContent: firstSaveOfEditorBornProject,
             sceneEdit,
+            preferredPrinterId: sliceConfigRef.current?.selectedPrinter?.id ?? sliceConfigRef.current?.file.preferredPrinterId ?? null,
             objectProcessOverrides: collectObjectProcessOverrides(),
             processSettingOverrides: collectProcessSettingOverrides(),
             machineSettingOverrides: collectMachineSettingOverrides(),
@@ -704,6 +705,7 @@ export function useEditorSave({
           {
             ...baseBakeFields, mode: 'saveAs', name, folderId: destinationFolderId, bridgeId: saveAsBridgeId,
             sceneEdit: buildSceneEditOut(exportState, { thumbnails }),
+            preferredPrinterId: sliceConfigRef.current?.selectedPrinter?.id ?? sliceConfigRef.current?.file.preferredPrinterId ?? null,
             objectProcessOverrides: collectObjectProcessOverrides(exportState),
             processSettingOverrides: collectProcessSettingOverrides(),
             machineSettingOverrides: collectMachineSettingOverrides(),

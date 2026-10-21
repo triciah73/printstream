@@ -283,3 +283,98 @@ test('it does not latch a built-in while the project preset is still loading', (
   })
   assert.equal(afterLoad, projectPreset.id, "the project's own preset must win once it is available")
 })
+
+test('saved overrides rehydrate on initial project load without requiring a machine switch', async () => {
+  const standard = processProfile('0.20mm Standard @BBL X1C')
+  let selection: ReturnType<typeof useProcessProfileSelection> | null = null
+
+  function Probe() {
+    selection = useProcessProfileSelection({
+      ...base,
+      processProfiles: [standard],
+      printerCompatibleProcessProfiles: [standard],
+      selectedMachineProfile: machine('0.20mm Standard @BBL X1C'),
+      bakedProcessProfileName: '0.20mm Standard @BBL X1C',
+      carryOverridesOnRepick: { sparse_infill_density: '35%', wall_loops: '4' },
+      carryOverridesReady: true
+    })
+    return null
+  }
+
+  render(React.createElement(Probe))
+  await act(async () => {})
+
+  assert.equal(selection!.processProfileId, standard.id)
+  assert.deepEqual(
+    selection!.processSettingOverrides,
+    { sparse_infill_density: '35%', wall_loops: '4' },
+    'saved overrides rehydrated on initial mount'
+  )
+})
+
+test('changing process profile manually retains intentional user overrides', async () => {
+  const standard = processProfile('0.20mm Standard @BBL X1C')
+  const optimal = processProfile('0.16mm Optimal @BBL X1C')
+  let selection: ReturnType<typeof useProcessProfileSelection> | null = null
+
+  function Probe() {
+    selection = useProcessProfileSelection({
+      ...base,
+      processProfiles: [standard, optimal],
+      printerCompatibleProcessProfiles: [standard, optimal],
+      selectedMachineProfile: machine('0.20mm Standard @BBL X1C'),
+      bakedProcessProfileName: '0.20mm Standard @BBL X1C',
+      carryOverridesOnRepick: { wall_loops: '4' },
+      carryOverridesReady: true
+    })
+    return null
+  }
+
+  render(React.createElement(Probe))
+  await act(async () => {})
+  assert.equal(selection!.processProfileId, standard.id)
+  assert.deepEqual(selection!.processSettingOverrides, { wall_loops: '4' })
+
+  // User manually switches to optimal profile
+  await act(async () => {
+    selection!.setProcessProfileId(optimal.id)
+  })
+
+  assert.equal(selection!.processProfileId, optimal.id)
+  assert.deepEqual(
+    selection!.processSettingOverrides,
+    { wall_loops: '4' },
+    'intentional user override wall_loops survives switching process profile'
+  )
+})
+
+test('resetting an override genuinely clears it from processSettingOverrides', async () => {
+  const standard = processProfile('0.20mm Standard @BBL X1C')
+  let selection: ReturnType<typeof useProcessProfileSelection> | null = null
+
+  function Probe() {
+    selection = useProcessProfileSelection({
+      ...base,
+      processProfiles: [standard],
+      printerCompatibleProcessProfiles: [standard],
+      selectedMachineProfile: machine('0.20mm Standard @BBL X1C'),
+      bakedProcessProfileName: '0.20mm Standard @BBL X1C',
+      carryOverridesOnRepick: { sparse_infill_density: '35%', wall_loops: '4' },
+      carryOverridesReady: true
+    })
+    return null
+  }
+
+  render(React.createElement(Probe))
+  await act(async () => {})
+  assert.deepEqual(selection!.processSettingOverrides, { sparse_infill_density: '35%', wall_loops: '4' })
+
+  // User resets sparse_infill_density (keeping wall_loops)
+  await act(async () => {
+    selection!.setProcessSettingOverrides({ wall_loops: '4' })
+  })
+
+  assert.deepEqual(selection!.processSettingOverrides, { wall_loops: '4' })
+  assert.equal((selection!.processSettingOverrides as Record<string, unknown>).sparse_infill_density, undefined)
+})
+

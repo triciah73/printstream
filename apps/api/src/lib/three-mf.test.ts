@@ -462,6 +462,44 @@ test('applyGlobalProcessOverrides is a no-op on unparseable project settings', (
   assert.equal(applyGlobalProcessOverrides('not json', { layer_height: '0.3' }), 'not json')
 })
 
+test('applyGlobalProcessOverrides genuinely deletes cleared overrides and updates different_settings_to_system', () => {
+  const projectSettings = JSON.stringify({
+    layer_height: '0.28',
+    sparse_infill_density: '35%',
+    wall_loops: '4',
+    different_settings_to_system: [
+      'sparse_infill_density;wall_loops',
+      ''
+    ]
+  })
+  // User keeps wall_loops at 4, but resets sparse_infill_density (clearedKeys has sparse_infill_density)
+  const updated = JSON.parse(applyGlobalProcessOverrides(
+    projectSettings,
+    { wall_loops: '4' },
+    ['sparse_infill_density']
+  )) as Record<string, unknown>
+  assert.equal(updated.wall_loops, '4')
+  assert.equal(updated.sparse_infill_density, undefined, 'cleared key is genuinely deleted from record')
+  assert.equal(
+    (updated.different_settings_to_system as string[])[0],
+    'wall_loops',
+    'cleared key is removed from different_settings_to_system[0]'
+  )
+})
+
+test('applyGlobalProcessOverrides clearing all overrides genuinely resets to empty different_settings_to_system[0]', () => {
+  const projectSettings = JSON.stringify({
+    wall_loops: '4',
+    different_settings_to_system: [
+      'wall_loops',
+      ''
+    ]
+  })
+  const updated = JSON.parse(applyGlobalProcessOverrides(projectSettings, {}, ['wall_loops'])) as Record<string, unknown>
+  assert.equal(updated.wall_loops, undefined, 'all cleared overrides deleted')
+  assert.equal((updated.different_settings_to_system as string[])[0], '')
+})
+
 // The material-leak fix: changing a slot's material (e.g. ABS -> PETG) must NOT carry the old
 // material's cloned per-filament physics into the new material's slot. applyFilamentList drops
 // every non-identity filament array (incl. the nozzle_temperature completeness sentinel) so the

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { LibraryFile, SlicingPresetSummary, ThreeMfFilament, ThreeMfIndex, ThreeMfProjectFilament } from '@printstream/shared'
-import { resolveInitialManualPrinterModel, isProcessProfileCompatible, buildFilamentMappings, buildBakedFilamentProfileSelection, buildProcessFilamentChoices, buildProjectSlicingPresets, buildSliceDialogProjectFilaments, plateModelFilamentIds, buildProfileMaterialOptionId, buildRedundantProjectPresetCandidates, buildSliceMaterialOptions, buildInventoryMaterialOptions, filterSliceMaterialOptions, isFilamentProfileCompatible, repointMaterialOptionToCompatibleAlias, resolvableMaterialProfileId, narrowMaterialOptions, resolveProfileMaterialType, slicingPresetsResponseIsUsable, type SliceMaterialOption } from './slicingPresetMatching'
+import { resolveInitialManualPrinterModel, isProcessProfileCompatible, buildFilamentMappings, buildBakedFilamentProfileSelection, buildProcessFilamentChoices, buildProjectSlicingPresets, buildSliceDialogProjectFilaments, plateModelFilamentIds, buildProfileMaterialOptionId, buildRedundantProjectPresetCandidates, buildSliceMaterialOptions, buildInventoryMaterialOptions, buildLoadedPrinterMaterialOptions, filterSliceMaterialOptions, isFilamentProfileCompatible, repointMaterialOptionToCompatibleAlias, resolvableMaterialProfileId, narrowMaterialOptions, resolveProfileMaterialType, slicingPresetsResponseIsUsable, type SliceMaterialOption } from './slicingPresetMatching'
 import { formatSlicingPresetBrandedName, formatSlicingPresetDisplayName } from './slicingPresetSelection'
 
 function materialOption(overrides: Partial<SliceMaterialOption> & { id: string }): SliceMaterialOption {
@@ -1227,3 +1227,95 @@ test('a project process preset stating no nozzle stays compatible at any nozzle'
   assert.equal(isProcessProfileCompatible(preset, null, 'A1', [0.2], 'Textured PEI Plate'), true)
   assert.equal(isProcessProfileCompatible(preset, null, 'A1', [0.8], 'Textured PEI Plate'), true)
 })
+
+test('buildLoadedPrinterMaterialOptions matches available manufacturer preset for third-party filament', () => {
+  const genericPla: SlicingPresetSummary = {
+    id: 'builtin:filament:generic-pla',
+    source: 'builtin',
+    kind: 'filament',
+    name: 'Generic PLA @BBL H2D',
+    filamentType: 'PLA',
+    filamentVendor: 'Generic',
+    compatiblePrinters: ['Bambu Lab H2D 0.4 nozzle']
+  }
+  const polymakerPolySonic: SlicingPresetSummary = {
+    id: 'builtin:filament:polymaker-polysonic-pla-pro',
+    source: 'builtin',
+    kind: 'filament',
+    name: 'Polymaker PolySonic PLA Pro @BBL H2D',
+    filamentType: 'PLA',
+    filamentVendor: 'Polymaker',
+    compatiblePrinters: ['Bambu Lab H2D 0.4 nozzle']
+  }
+  const source = {
+    ams: [{
+      unitId: 0,
+      type: 'ams' as const,
+      slots: [{
+        slot: 0,
+        occupied: true,
+        trayName: 'Generic PLA', // AMS default for third-party filament
+        filamentType: 'PLA',
+        color: '#FFFFFF',
+        colors: ['#FFFFFF'],
+        materialIdentity: {
+          brand: 'Polymaker',
+          materialSubtype: 'PolySonic PLA Pro',
+          type: 'PLA',
+          colorName: 'White',
+          colorHex: '#FFFFFF'
+        }
+      }]
+    }],
+    externalSpools: [],
+    nozzleCount: 1
+  }
+  const options = buildLoadedPrinterMaterialOptions(source as any, [genericPla, polymakerPolySonic], H2D_MACHINE, 'H2D')
+  assert.equal(options.length, 1)
+  assert.equal(options[0]?.profileId, 'builtin:filament:polymaker-polysonic-pla-pro')
+  assert.equal(options[0]?.presetLabel, 'Polymaker PolySonic PLA Pro')
+  assert.equal(options[0]?.brand, 'Polymaker')
+  assert.equal(options[0]?.materialSubtype, 'PolySonic PLA Pro')
+})
+
+test('buildLoadedPrinterMaterialOptions marks fallback clearly when manufacturer preset is unavailable', () => {
+  const genericPla: SlicingPresetSummary = {
+    id: 'builtin:filament:generic-pla',
+    source: 'builtin',
+    kind: 'filament',
+    name: 'Generic PLA @BBL H2D',
+    filamentType: 'PLA',
+    filamentVendor: 'Generic',
+    compatiblePrinters: ['Bambu Lab H2D 0.4 nozzle']
+  }
+  const source = {
+    ams: [{
+      unitId: 0,
+      type: 'ams' as const,
+      slots: [{
+        slot: 0,
+        occupied: true,
+        trayName: 'Generic PLA',
+        filamentType: 'PLA',
+        color: '#FFFFFF',
+        colors: ['#FFFFFF'],
+        materialIdentity: {
+          brand: 'Polymaker',
+          materialSubtype: 'PolySonic PLA Pro',
+          type: 'PLA',
+          colorName: 'White',
+          colorHex: '#FFFFFF'
+        }
+      }]
+    }],
+    externalSpools: [],
+    nozzleCount: 1
+  }
+  const options = buildLoadedPrinterMaterialOptions(source as any, [genericPla], H2D_MACHINE, 'H2D')
+  assert.equal(options.length, 1)
+  assert.equal(options[0]?.profileId, 'builtin:filament:generic-pla')
+  assert.equal(options[0]?.presetLabel, 'Generic PLA (fallback)')
+  assert.equal(options[0]?.brand, 'Polymaker')
+  assert.equal(options[0]?.materialSubtype, 'PolySonic PLA Pro')
+})
+

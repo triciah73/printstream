@@ -87,7 +87,7 @@ export {
 import { resolveFilamentIdentity } from './filamentColor'
 import type { SettingFilamentChoice } from '../components/settings/SettingValueField'
 import type { SlotFilamentIdentityLookup } from './slotFilamentIdentity'
-import { resolveFilamentPreset, resolveProjectFilamentPreset } from './filamentPresetResolver'
+import { normalizePresetText, resolveFilamentPreset, resolveProjectFilamentPreset } from './filamentPresetResolver'
 import { formatSlicingPresetBrandedName, formatSlicingPresetDisplayName, slicingPresetAlias } from './slicingPresetSelection'
 import { amsUnitLetter } from './printerTrayMapping'
 
@@ -1088,7 +1088,7 @@ export function buildSliceMaterialOptions(profiles: SlicingPresetSummary[], mate
     materialType: resolveProfileMaterialType(profile),
     brand: resolveProfileMaterialBrand(profile),
     spoolId: null,
-    materialSubtype: filamentProductLineFromPresetName(profile.name),
+    materialSubtype: resolveProfileMaterialSubtype(profile),
     profileId: isProjectSlicingPreset(profile) ? null : profile.id,
     material: profile.name,
     color: null,
@@ -1130,6 +1130,8 @@ export function buildInventoryMaterialOptions(
         trayName: spool.materialSubtype ?? spool.filamentType,
         trayInfoIdx: spool.trayInfoIdx,
         trayFilamentType: spool.filamentType,
+        brand: spool.brand,
+        materialSubtype: spool.materialSubtype,
         pinnedPresetName: spool.slicingPresetName,
         selectedMachineProfile,
         selectedPrinterModel
@@ -1161,7 +1163,11 @@ export function buildInventoryMaterialOptions(
           profile ? formatSlicingPresetDisplayName(profile) : null
         ].filter(Boolean).join(' - '),
         slotLabel: null,
-        presetLabel: profile ? formatSlicingPresetBrandedName(profile) : null,
+        presetLabel: profile
+          ? (resolution.status === 'resolved' && (resolution.matchedBy === 'filamentFamily' || resolution.matchedBy === 'filamentType' || resolution.matchedBy === 'machineDefault') && spool.brand && normalizePresetText(profile.filamentVendor) !== normalizePresetText(spool.brand)
+              ? `${formatSlicingPresetBrandedName(profile)} (fallback)`
+              : formatSlicingPresetBrandedName(profile))
+          : null,
         colorName: spool.colorName,
         remainingGrams: spool.remainingGrams,
         remainPercent: spool.remainPercent
@@ -1220,6 +1226,8 @@ export function buildLoadedPrinterMaterialOptions(
         trayName: slot.trayName,
         trayInfoIdx: slot.trayInfoIdx,
         trayFilamentType: slot.filamentType,
+        brand: identity.brand,
+        materialSubtype: identity.subtype,
         pinnedPresetName: spool?.slicingPresetName ?? null,
         selectedMachineProfile,
         selectedPrinterModel
@@ -1256,7 +1264,11 @@ export function buildLoadedPrinterMaterialOptions(
           spool && preset.profile ? formatSlicingPresetDisplayName(preset.profile) : null
         ].filter(Boolean).join(' - '),
         slotLabel: `${amsUnitLetter(unit.unitId)}${slot.slot + 1}`,
-        presetLabel: preset.profile ? formatSlicingPresetBrandedName(preset.profile) : null,
+        presetLabel: preset.profile
+          ? (resolution.status === 'resolved' && (resolution.matchedBy === 'filamentFamily' || resolution.matchedBy === 'filamentType' || resolution.matchedBy === 'machineDefault') && identity.brand && normalizePresetText(preset.profile.filamentVendor) !== normalizePresetText(identity.brand)
+              ? `${formatSlicingPresetBrandedName(preset.profile)} (fallback)`
+              : formatSlicingPresetBrandedName(preset.profile))
+          : null,
         colorName: identity.colorName,
         remainingGrams: spool?.remainingGrams ?? null,
         remainPercent: spool?.remainPercent ?? null
@@ -1275,6 +1287,8 @@ export function buildLoadedPrinterMaterialOptions(
       trayName: spool.trayName,
       trayInfoIdx: spool.trayInfoIdx,
       trayFilamentType: spool.filamentType,
+      brand: identity.brand,
+      materialSubtype: identity.subtype,
       pinnedPresetName: trackedSpool?.slicingPresetName ?? null,
       selectedMachineProfile,
       selectedPrinterModel
@@ -1313,7 +1327,11 @@ export function buildLoadedPrinterMaterialOptions(
         trackedSpool && preset.profile ? formatSlicingPresetDisplayName(preset.profile) : null
       ].filter(Boolean).join(' - '),
       slotLabel: source.externalSpools.length > 1 ? (spool.amsId === 255 ? 'Ext-R' : 'Ext-L') : 'Ext',
-      presetLabel: preset.profile ? formatSlicingPresetBrandedName(preset.profile) : null,
+      presetLabel: preset.profile
+        ? (resolution.status === 'resolved' && (resolution.matchedBy === 'filamentFamily' || resolution.matchedBy === 'filamentType' || resolution.matchedBy === 'machineDefault') && identity.brand && normalizePresetText(preset.profile.filamentVendor) !== normalizePresetText(identity.brand)
+            ? `${formatSlicingPresetBrandedName(preset.profile)} (fallback)`
+            : formatSlicingPresetBrandedName(preset.profile))
+        : null,
       colorName: identity.colorName,
       remainingGrams: trackedSpool?.remainingGrams ?? null,
       remainPercent: trackedSpool?.remainPercent ?? null
@@ -1446,6 +1464,24 @@ export function resolveProfileMaterialBrand(profile: SlicingPresetSummary): stri
   // all and falls to the name-derived "Bambu". Unnormalized, one vendor labels two rows of the same
   // picker differently, which reads as two brands.
   return normalizeFilamentVendorLabel(profile.filamentVendor) || extractMaterialBrand(profile.name)
+}
+
+export function resolveProfileMaterialSubtype(profile: SlicingPresetSummary): string | null {
+  const line = filamentProductLineFromPresetName(profile.name)
+  if (line) return line
+  const brand = resolveProfileMaterialBrand(profile)
+  if (!brand || brand === 'Generic' || brand === 'Other') return null
+  const base = profile.name.split('@')[0]!.trim()
+  let remainder = base
+  if (remainder.toLowerCase().startsWith(`${brand.toLowerCase()} `)) {
+    remainder = remainder.slice(brand.length).trim()
+  }
+  const materialType = resolveProfileMaterialType(profile)
+  if (materialType && remainder.toLowerCase().startsWith(`${materialType.toLowerCase()} `)) {
+    remainder = remainder.slice(materialType.length).trim()
+  }
+  if (!remainder || /^(generic|basic|standard|custom)$/i.test(remainder)) return null
+  return remainder
 }
 
 export function extractMaterialBrand(value: string): string {

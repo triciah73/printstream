@@ -172,6 +172,7 @@ export type ResolveProcessConfigRequest = z.infer<typeof resolveProcessConfigReq
  *   baseline preset can't be resolved.
  */
 export interface ResolveProcessConfigResponse {
+  name?: string
   config: ProcessConfig
   baseConfig: ProcessConfig
   parentConfig?: ProcessConfig

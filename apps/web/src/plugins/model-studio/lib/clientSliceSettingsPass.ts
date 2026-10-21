@@ -83,7 +83,7 @@ export async function applyClientSliceSettings(
       process.config,
       pass.target.processSettingOverrides ?? {}
     )
-  } else if (pass.target.processSettingOverrides) {
+  } else if (pass.target.processSettingOverrides !== undefined) {
     settings = parseSettings(applyGlobalProcessOverrides(
       JSON.stringify(settings),
       pass.target.processSettingOverrides

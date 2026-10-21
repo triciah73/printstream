@@ -493,6 +493,19 @@ export function applyMachineRetargetToProjectSettings(
     : { ...projectSettings }
   if (plan.processConfig) {
     next = applyProcessProfileToProjectSettings(next, plan.processConfig, plan.processSettingOverrides ?? {})
+  } else if (plan.processSettingOverrides && Object.keys(plan.processSettingOverrides).length > 0) {
+    const hostileDropped = dropEngineHostileOverrides(plan.processSettingOverrides)
+    for (const [key, value] of Object.entries(hostileDropped)) {
+      next[key] = cloneValue(value)
+    }
+    const filamentCount = filamentSlotCount(next)
+    const overrideKeys = Object.keys(hostileDropped)
+    next.different_settings_to_system = withChangedFromSystemSlot(
+      next.different_settings_to_system,
+      0,
+      overrideKeys,
+      filamentCount
+    )
   }
   if (plan.filamentRebinds && plan.filamentRebinds.length > 0) {
     next = rebindProjectFilamentPhysics(next, plan.filamentRebinds)

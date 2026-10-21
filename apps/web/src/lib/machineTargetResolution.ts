@@ -111,6 +111,8 @@ export interface MachineTargetInputs {
   printers?: Printer[]
   /** A printer the flow is pinned to (print-prep); overrides the intent's printer. */
   lockedPreferredPrinter?: Printer | null
+  /** Workspace default printer fallback when no file-level printer is set. */
+  workspacePreferredPrinterId?: string | null
 }
 
 export type MachineTargetField = 'printerModel' | 'nozzleDiameter' | 'plateType' | 'printerProfileId'
@@ -202,15 +204,20 @@ export function resolveProjectNozzleDiameter(file: LibraryFile, bakedIndex: Thre
 export function resolveMachineTarget(inputs: MachineTargetInputs, intent: MachineTargetIntent): MachineTargetResolution {
   const {
     file, bakedIndex, machineProfiles, processProfiles,
-    projectResolved, catalogueResolved, printers = [], lockedPreferredPrinter = null
+    projectResolved, catalogueResolved, printers = [], lockedPreferredPrinter = null,
+    workspacePreferredPrinterId = null
   } = inputs
   const conflicts: MachineTargetConflict[] = []
   const resolved = projectResolved && catalogueResolved
 
-  // 1. Printer. A locked printer wins over the intent: the print-prep flow is pinned to it, and
-  //    before S2 that was an effect racing the user's own picker.
+  // 1. Printer. A locked printer wins over the intent: the print-prep flow is pinned to it.
+  //    Otherwise: explicit user pick, then file's server-persisted preferred printer,
+  //    then workspace default printer fallback.
   const selectedPrinter = lockedPreferredPrinter
-    ?? (intent.printerId ? printers.find((printer) => printer.id === intent.printerId) ?? null : null)
+    ?? (intent.printerId !== undefined
+        ? (intent.printerId ? printers.find((printer) => printer.id === intent.printerId) ?? null : null)
+        : (file.preferredPrinterId ? printers.find((printer) => printer.id === file.preferredPrinterId) ?? null
+           : (workspacePreferredPrinterId ? printers.find((printer) => printer.id === workspacePreferredPrinterId) ?? null : null)))
   const targetMode: 'realPrinter' | 'manualProfile' = selectedPrinter ? 'realPrinter' : 'manualProfile'
   const printerId = selectedPrinter?.id ?? ''
 

@@ -1138,7 +1138,6 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                     settingsEditListenerRef.current?.()
                     processProfileSelectionTouchedRef.current = true
                     setProcessProfileId(profile?.id ?? '')
-                    setProcessSettingOverrides({})
                   }}
                 />
               </Box>

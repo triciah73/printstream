@@ -17,6 +17,7 @@ const LANDING_PAGE_KEY = 'app:general:landingPage'
 // Value is a PrinterView id; an empty string encodes "no default" (Overview):
 // the store interface has no delete, so clearing writes ''.
 const PRINTERS_DEFAULT_VIEW_KEY = 'app:general:printersDefaultViewId'
+const DEFAULT_PRINTER_KEY = 'app:general:defaultPrinterId'
 const NAV_TAB_ORDER_KEY = 'app:general:navTabOrder'
 const QUICK_START_DISMISSED_KEY = 'app:general:quickStartDismissed'
 
@@ -30,12 +31,13 @@ interface GeneralSettingsStore {
 }
 
 export async function getGeneralSettings(store: GeneralSettingsStore = prisma.setting): Promise<GeneralSettings> {
-  const [appThemeRow, unconstrainedWidthRow, slicerDeveloperModeRow, landingPageRow, printersDefaultViewRow, navTabOrderRow, quickStartDismissedRow, supportAccessEnabledRow, supportAccessPermissionsRow] = await Promise.all([
+  const [appThemeRow, unconstrainedWidthRow, slicerDeveloperModeRow, landingPageRow, printersDefaultViewRow, defaultPrinterRow, navTabOrderRow, quickStartDismissedRow, supportAccessEnabledRow, supportAccessPermissionsRow] = await Promise.all([
     store.findUnique({ where: { key: scopeSettingKey(APP_THEME_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(UNCONSTRAINED_WIDTH_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(SLICER_DEVELOPER_MODE_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(LANDING_PAGE_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(PRINTERS_DEFAULT_VIEW_KEY) } }),
+    store.findUnique({ where: { key: scopeSettingKey(DEFAULT_PRINTER_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(NAV_TAB_ORDER_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(QUICK_START_DISMISSED_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(SUPPORT_ACCESS_ENABLED_SETTING_KEY) } }),
@@ -48,6 +50,7 @@ export async function getGeneralSettings(store: GeneralSettingsStore = prisma.se
     slicerDeveloperMode: slicerDeveloperModeRow?.value === 'true',
     landingPage: parseLandingPageSetting(landingPageRow?.value),
     printersDefaultViewId: printersDefaultViewRow?.value ? printersDefaultViewRow.value : null,
+    defaultPrinterId: defaultPrinterRow?.value ? defaultPrinterRow.value : null,
     navTabOrder: parseNavTabOrder(navTabOrderRow?.value),
     quickStartDismissed: quickStartDismissedRow?.value === 'true',
     supportAccessEnabled: supportAccessEnabledRow?.value !== 'false',
@@ -100,6 +103,16 @@ export async function updateGeneralSettings(
   if (input.printersDefaultViewId !== undefined) {
     const key = scopeSettingKey(PRINTERS_DEFAULT_VIEW_KEY)
     const value = input.printersDefaultViewId ?? ''
+    await store.upsert({
+      where: { key },
+      create: { key, value },
+      update: { value }
+    })
+  }
+
+  if (input.defaultPrinterId !== undefined) {
+    const key = scopeSettingKey(DEFAULT_PRINTER_KEY)
+    const value = input.defaultPrinterId ?? ''
     await store.upsert({
       where: { key },
       create: { key, value },

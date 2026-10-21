@@ -26,6 +26,7 @@ import { isUniqueConstraintError } from './prisma-errors.js'
 type PersistedLibraryFileRow = Awaited<ReturnType<typeof prisma.libraryFile.create>>
 
 type LibraryOverwriteTarget = {
+  sliceSettingsJson?: string | null
   sourceTagSnapshotJson?: string | null
   id: string
   workspaceId: string
@@ -78,8 +79,21 @@ export function toCreatedLibraryFileDto(row: PersistedLibraryFileRow): LibraryFi
     restoredFromVersionNumber: row.restoredFromVersionNumber ?? null,
     favorite: false,
     printCount: 0,
-    lastPrintedAt: null
+    lastPrintedAt: null,
+    preferredPrinterId: parsePreferredPrinterId(row.sliceSettingsJson)
   }
+}
+
+function parsePreferredPrinterId(sliceSettingsJson: string | null | undefined): string | null {
+  if (!sliceSettingsJson) return null
+  try {
+    const parsed = JSON.parse(sliceSettingsJson) as unknown
+    if (typeof parsed === 'object' && parsed !== null && 'preferredPrinterId' in parsed) {
+      const val = (parsed as { preferredPrinterId: unknown }).preferredPrinterId
+      if (typeof val === 'string' && val.trim().length > 0) return val.trim()
+    }
+  } catch {}
+  return null
 }
 
 export async function persistLibraryFileFromLocalPath(input: {
@@ -114,6 +128,8 @@ export async function persistLibraryFileFromLocalPath(input: {
    * This closes the process-crash gap between committing a version and recording its outcome.
    */
   completionReceiptId?: string | null
+  /** Selected physical printer for this library file. */
+  preferredPrinterId?: string | null
 }): Promise<{ file: PersistedLibraryFileRow; unchanged: boolean; archivedVersionId: string | null }> {
   const attribution = await resolveRequestActorAttribution(input.request)
   // Lifecycle origin drives cleanup windows (unsaved sliced outputs age out
@@ -217,9 +233,14 @@ export async function persistLibraryFileFromLocalPath(input: {
             // Fresh content replaces whatever the previous version's
             // provenance was, including the re-slice link, which described the
             // bytes being replaced. A slice re-sets it immediately afterwards
-            // (see `preserveSlicedProject`); an upload correctly leaves it clear.
+            // (see `preserveSlicedProject`); an upload correctly leaves it clear,
+            // while preserving or updating the selected physical printer.
             sourceProjectFileId: null,
-            sliceSettingsJson: null,
+            sliceSettingsJson: (() => {
+              const existingPrinterId = parsePreferredPrinterId(overwriteTarget.sliceSettingsJson)
+              const nextPrinterId = input.preferredPrinterId !== undefined ? input.preferredPrinterId : existingPrinterId
+              return nextPrinterId ? JSON.stringify({ preferredPrinterId: nextPrinterId }) : null
+            })(),
             sourceTagSnapshotJson: input.sourceTagSnapshotJson ?? null,
             restoredFromVersionNumber: null
           }
@@ -240,6 +261,8 @@ export async function persistLibraryFileFromLocalPath(input: {
         return updated
       })
     } else {
+      const createPrinterId = input.preferredPrinterId ?? null
+      const createSliceSettingsJson = createPrinterId ? JSON.stringify({ preferredPrinterId: createPrinterId }) : null
       const createData = {
         workspaceId: input.workspaceId,
         ownerBridgeId,
@@ -251,6 +274,7 @@ export async function persistLibraryFileFromLocalPath(input: {
         hidden: input.hidden,
         uploadedAt,
         origin,
+        sliceSettingsJson: createSliceSettingsJson,
         sourceTagSnapshotJson: input.sourceTagSnapshotJson ?? null,
         createdById: attribution.createdById,
         createdByName: attribution.createdByName

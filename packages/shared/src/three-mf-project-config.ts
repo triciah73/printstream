@@ -44,7 +44,8 @@ export interface ProjectProcessConfig {
  * entry returns false, meaning the writer recorded nothing and callers must not trust silence.
  */
 export function declaresProcessOverrides(value: unknown): boolean {
-  return typeof (Array.isArray(value) ? value[0] : value) === 'string'
+  const first = Array.isArray(value) ? value[0] : value
+  return typeof first === 'string' || Array.isArray(first)
 }
 
 /**
@@ -130,6 +131,9 @@ export function extractChangedFromSystemKeys(
 ): string[] {
   // A bare string applies to the process slot, which is how some files spell a single-slot record.
   const entry = Array.isArray(value) ? value[slotIndex] : (slotIndex === 0 ? value : undefined)
+  if (Array.isArray(entry)) {
+    return entry.filter((key): key is string => typeof key === 'string').filter(isKnownKey)
+  }
   if (typeof entry !== 'string') return []
   return splitChangedFromSystemEntry(entry).filter(isKnownKey)
 }

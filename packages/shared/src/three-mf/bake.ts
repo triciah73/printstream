@@ -463,7 +463,7 @@ export function planEditedThreeMf(
   const projectSettingsTransforms = buildProjectSettingsTransforms(edit, plateMapping)
   // Global process overrides ride in via options (not the SceneEdit) so only the save route
   // bakes them; append last so they win over any preset-derived process values.
-  if (options.globalProcessOverrides && Object.keys(options.globalProcessOverrides).length > 0) {
+  if (options.globalProcessOverrides !== undefined) {
     const overrides = options.globalProcessOverrides
     projectSettingsTransforms.push((json) => applyGlobalProcessOverrides(json, overrides))
   }
